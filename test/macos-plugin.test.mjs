@@ -38,6 +38,7 @@ test('Mac shows experimental history status and distinct missing/denied/format m
   const h = await pluginHarness({ platform: 'darwin' });
   assert.match(h.plugin.status, /实验功能/);
   assert.match(h.plugin.friendlyError({ code: 'CACHE_ACCESS_DENIED' }), /系统未允许 Obsidian/);
+  assert.match(h.plugin.friendlyError({ code: 'CACHE_ACCESS_DENIED' }), /访问其他 App 的数据/);
   assert.match(h.plugin.friendlyError({ code: 'CACHE_ROOT_MISSING' }), /Mac 微信 4.x/);
   assert.match(h.plugin.friendlyError({ code: 'CACHE_FORMAT_UNSUPPORTED' }), /格式暂不兼容/);
 });

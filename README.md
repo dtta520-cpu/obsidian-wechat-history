@@ -6,7 +6,7 @@
 
 把微信公众号文章保存到 **Windows / macOS 桌面版 Obsidian**：可以粘贴链接直接保存单篇，也可以在拉取公众号历史目录或合集目录时勾选，随时停止并保存所选。文章生成 Markdown 笔记，图片可下载到本地。
 
-当前版本：**0.5.2**。插件独立运行，不需要 AI、wechatDownload、微信读书、MCP 服务，也不需要额外安装 Python、Node.js 或 Docker。
+当前版本：**0.5.3**。插件独立运行，不需要 AI、wechatDownload、微信读书、MCP 服务，也不需要额外安装 Python、Node.js 或 Docker。
 
 ### 主要功能
 
@@ -27,7 +27,7 @@
 | --- | --- |
 | 系统 | Windows 和 macOS 桌面版；不支持 Linux 和移动端。 |
 | Obsidian | 1.8.0 及以上；尚未逐一验证所有版本。 |
-| 微信历史目录 | Windows 微信 4.1.6.14 已有实测；Mac 微信 4.x 缓存适配为实验功能，尚未完成真实历史目录验收。两者均需本人已登录的微信和可用网页缓存；连接不可用时再按提示打开主页。 |
+| 微信历史目录 | Windows 微信 4.1.6.14 已有实测；Mac 微信 4.2.1 已确认网页缓存路径，历史目录仍为实验功能，尚未完成真实历史目录验收。两者均需本人已登录的微信和可用网页缓存；连接不可用时再按提示打开主页。 |
 | 网络 | 获取新目录、正文和图片需要联网。公开单篇及合集通常不需要登录微信或读取本机缓存。 |
 
 **Mac 安装与验证范围：** 见 [MACOS.md](MACOS.md)。单篇文章、图片和公开合集使用与 Windows 相同的保存流程；历史目录受 Mac 微信缓存权限与格式影响，不把“未连接”解释为“没有文章”。
@@ -179,7 +179,7 @@ npm run check
 
 构建产物位于 `dist/wechat-history-archive/`；运行所需第三方库已打包到 `main.js`，最终用户不需要开发环境。测试使用虚构会话和本地样例，不连接实际微信账号。构建会将 CSS 解析依赖中的动态错误类型查找替换为静态映射，保留依赖许可，并在上游代码变化时停止构建。
 
-发布标签必须与 `manifest.json` 的版本完全一致，例如 `0.5.2`，不加 `v` 前缀。社区安装要求 Release 单独附上 `main.js`、`manifest.json` 和 `styles.css`。
+发布标签必须与 `manifest.json` 的版本完全一致，例如 `0.5.3`，不加 `v` 前缀。社区安装要求 Release 单独附上 `main.js`、`manifest.json` 和 `styles.css`。
 
 采用 [MIT 许可证](LICENSE)。项目及第三方许可全文包含在 `main.js` 的注释中；手动安装包还附带 `LICENSE` 和 `THIRD-PARTY-NOTICES.txt`。更新记录见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -191,7 +191,7 @@ npm run check
 
 Save individual or selected WeChat Official Account (微信公众号) articles as Markdown notes with local images in **Obsidian on Windows or macOS**. Save one article directly, or fetch an account's currently accessible history or a native WeChat album and choose which articles to save.
 
-Version: **0.5.2**. The plugin runs inside Obsidian. End users do not need Python, Node.js, Docker, AI, an MCP server, wechatDownload, or WeChat Read.
+Version: **0.5.3**. The plugin runs inside Obsidian. End users do not need Python, Node.js, Docker, AI, an MCP server, wechatDownload, or WeChat Read.
 
 ### Features
 
@@ -208,7 +208,7 @@ Version: **0.5.2**. The plugin runs inside Obsidian. End users do not need Pytho
 ### Requirements
 
 - Windows or macOS desktop Obsidian. The manifest specifies version 1.8.0 or later; not every version has been tested. Mobile and Linux are not supported.
-- A logged-in desktop WeChat client for full-account history. Windows WeChat **4.1.6.14** has prior validation. Mac WeChat 4.x history is experimental; live history enumeration is not yet verified.
+- A logged-in desktop WeChat client for full-account history. Windows WeChat **4.1.6.14** has prior validation. Mac WeChat **4.2.1** still uses the documented cache paths; live history enumeration is not yet verified.
 - Internet access for new directories, articles, and images. Saved notes, local images, and local directories can be read offline.
 
 ### Installation
@@ -343,7 +343,7 @@ npm run check
 
 Build output: `dist/wechat-history-archive/`. Runtime libraries are bundled into `main.js`; users need no development runtime. Tests use synthetic sessions and local fixtures, not real WeChat accounts.
 
-Release tags must exactly match `manifest.json`, such as `0.5.2`, without a `v` prefix. Attach `main.js`, `manifest.json`, and `styles.css` individually for community installation. The ZIP is also supplied for manual installation.
+Release tags must exactly match `manifest.json`, such as `0.5.3`, without a `v` prefix. Attach `main.js`, `manifest.json`, and `styles.css` individually for community installation. The ZIP is also supplied for manual installation.
 
 ### License and support
 

@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { candidatesFromBytes, ProbeError } from './core.mjs';
 
-const SKIP = /^(?:Network|Cookies|Login Data|Local Storage|Session Storage|Sessions|IndexedDB|File System|db_storage|Msg|Message|FileStorage|Attachment|Video|Image|login|log|net|net_1|crashpad|GPUCache|Code Cache|Dawn.*Cache)$/i;
+const SKIP = /^(?:Network|Cookies|Login Data|Local Storage|Session Storage|Sessions|IndexedDB|File System|db_storage|Msg|Message|FileStorage|Attachment|Video|Image|login|log|net|net_1|crashpad|GPUCache|Code Cache|Dawn.*Cache|Shared Dictionary|No_Vary_Search)$/i;
 
 export function cacheBases({ platform = process.platform, home = os.homedir(), env = process.env } = {}) {
   if (platform === 'darwin') {

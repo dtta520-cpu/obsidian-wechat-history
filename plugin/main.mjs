@@ -293,7 +293,9 @@ export default class WechatArchivePlugin extends Plugin {
       CACHE_ROOT_MISSING: Platform.isMacOS
         ? '没有找到支持的 Mac 微信 4.x 网页缓存。请在微信内打开目标公众号主页后重试；单篇文章和公开合集仍可直接保存。'
         : '没有找到支持的微信网页缓存。请在 Windows 微信内打开目标公众号主页后重试。',
-      CACHE_ACCESS_DENIED: '系统未允许 Obsidian 读取微信网页缓存，历史目录已停止。请检查系统权限；单篇文章和公开合集无需这项权限。',
+      CACHE_ACCESS_DENIED: Platform.isMacOS
+        ? '系统未允许 Obsidian 读取微信网页缓存，历史目录已停止。若出现“访问其他 App 的数据”提示，需要允许后才能读取微信网页缓存；也可在系统设置中检查。单篇文章和公开合集无需这项权限。'
+        : '系统未允许 Obsidian 读取微信网页缓存，历史目录已停止。请检查系统权限；单篇文章和公开合集无需这项权限。',
       CACHE_FORMAT_UNSUPPORTED: '微信网页缓存格式暂不兼容，历史目录已停止。仍可保存单篇文章和公开合集。',
       RATE_LIMITED: '微信暂时限制了请求，已停止采集。已保存的文章会保留，请稍后再试。',
       NETWORK_ERROR: '连接微信失败。请检查网络后再试，已保存的文章会保留。',

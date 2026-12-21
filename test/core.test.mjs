@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { candidatesFromBytes, candidateFromUrl, publicArticleUrl, parseArticle, parseHistoryPage, parseAuthorPage, enumerateHistory, WechatHttp, entities } from '../src/core.mjs';
+import { candidatesFromBytes, candidateFromUrl, publicArticleUrl, parseArticle, parseHistoryPage, parseAuthorPage, enumerateHistory, WechatHttp, entities, wechatUserAgent } from '../src/core.mjs';
 import { scanCaches } from '../src/cache.mjs';
 
 const biz = 'TESTBIZ==';
@@ -85,6 +85,19 @@ test('page budget is incomplete, checkpoint happens before failure', async () =>
 test('an ambiguous empty page is incomplete', async () => {
   const firstPage = parseHistoryPage({ ret: 0, can_msg_continue: 1, next_offset: 10, general_msg_list: '{"list":[]}' }, biz, 0);
   await assert.rejects(enumerateHistory({ firstPage, fetchPage: async () => assert.fail() }), { code: 'PAGINATION_UNCERTAIN' });
+});
+
+test('desktop user agents stay platform-specific and requests send the selected value', async () => {
+  assert.match(wechatUserAgent('darwin'), /Macintosh/);
+  assert.match(wechatUserAgent('darwin'), /MicroMessenger\/4\.2\.1/);
+  assert.match(wechatUserAgent('win32'), /Windows NT 10\.0/);
+  let seen;
+  const http = new WechatHttp({ intervalMs: 0, userAgent: wechatUserAgent('darwin'), fetchImpl: async (_url, options) => {
+    seen = options.headers['User-Agent'];
+    return new Response('ok', { status: 200, headers: { 'content-type': 'text/html' } });
+  } });
+  await http.get('https://mp.weixin.qq.com/s/public');
+  assert.equal(seen, wechatUserAgent('darwin'));
 });
 
 test('HTTP never forwards credentials through a redirect to another host', async () => {

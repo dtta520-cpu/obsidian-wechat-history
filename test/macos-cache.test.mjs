@@ -21,7 +21,7 @@ test('Mac discovery only visits WeChat web/cache roots and excludes private stor
   const home = await temporary(t);
   const [web, cache] = cacheBases({ platform: 'darwin', home });
   const root = path.join(web, 'profiles', 'multitab_test', 'Cache');
-  for (const directory of [path.join(root, 'Cache_Data'), cache, path.join(web, 'db_storage', 'Cache'), path.join(web, 'Cookies', 'Cache')]) await fs.mkdir(directory, { recursive: true });
+  for (const directory of [path.join(root, 'Cache_Data'), cache, path.join(web, 'db_storage', 'Cache'), path.join(web, 'Cookies', 'Cache'), path.join(web, 'profiles', 'multitab_test', 'Shared Dictionary', 'cache')]) await fs.mkdir(directory, { recursive: true });
   const outside = path.join(home, 'unrelated', 'Cache'); await fs.mkdir(outside, { recursive: true });
   await fs.symlink(path.dirname(outside), path.join(web, 'linked-profile'), 'junction');
   assert.deepEqual((await discoverCaches({}, { platform: 'darwin', home })).sort(), [root, cache].sort());

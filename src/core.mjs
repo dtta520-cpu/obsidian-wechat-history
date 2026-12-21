@@ -11,6 +11,13 @@ export class ProbeError extends Error {
 export const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 export const fingerprint = value => createHash('sha256').update(value).digest('hex');
 
+export function wechatUserAgent(platform = process.platform) {
+  if (platform === 'darwin') {
+    return 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 MicroMessenger/4.2.1';
+  }
+  return 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36 MicroMessenger/4.1.6.14';
+}
+
 // Decode only terminated entities: html.unescape-like decoding corrupts &timestamp.
 export function entities(value = '') {
   return String(value).replace(/&(amp|quot|apos|lt|gt|nbsp|#\d+|#x[\da-f]+);/gi, (full, key) => {
@@ -122,8 +129,8 @@ export function candidatesFromBytes(bytes, biz) {
 }
 
 export class WechatHttp {
-  constructor({ intervalMs = 3500, timeoutMs = 25000, fetchImpl = globalThis.fetch } = {}) {
-    this.intervalMs = intervalMs; this.timeoutMs = timeoutMs; this.fetchImpl = fetchImpl; this.last = 0;
+  constructor({ intervalMs = 3500, timeoutMs = 25000, fetchImpl = globalThis.fetch, userAgent = wechatUserAgent() } = {}) {
+    this.intervalMs = intervalMs; this.timeoutMs = timeoutMs; this.fetchImpl = fetchImpl; this.userAgent = userAgent; this.last = 0;
   }
   async get(input, headers = {}) {
     let url = wechatUrl(input);
@@ -135,7 +142,7 @@ export class WechatHttp {
       try {
         response = await this.fetchImpl(url, {
           redirect: 'manual', signal: AbortSignal.timeout(this.timeoutMs),
-          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36 MicroMessenger/4.1.6.14', ...headers },
+          headers: { 'User-Agent': this.userAgent, ...headers },
         });
       } catch { throw new ProbeError('NETWORK_ERROR', '连接微信失败或超时。'); }
       if (response.status >= 300 && response.status < 400) {
