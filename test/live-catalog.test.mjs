@@ -155,6 +155,29 @@ test('failed completeness checks retain valid entries but never label the catalo
   assert.equal(restored.plugin.catalog.job.articles.length, 1); assert.match(restored.plugin.status, /部分目录/);
 });
 
+test('an incomplete history catalog resumes from the last saved offset', { timeout: 5000 }, async () => {
+  const prior = JSON.stringify({
+    account, source, scope: { type: 'history' }, articles: articles.slice(0, 2), results: [],
+    pages: [{ offset: 0, nextOffset: 10, signature: 'prior', unresolved: 0 }],
+    endpointExhausted: false, status: 'INCOMPLETE', selection: { ids: [articles[1].id] },
+  });
+  const initialFiles = new Map([['公众号归档', null], [base, null], [manifest, prior], [index, '旧索引']]);
+  const h = await setup({ settings: { ...settings, lastCatalog: manifest }, initialFiles });
+  let seenResume;
+  h.plugin.readHistory = async (found, http, onPage, resume) => {
+    seenResume = resume;
+    return enumerateHistory({
+      firstPage: page(10, articles.slice(2), true), initialArticles: resume.articles, initialPages: resume.pages, onPage,
+      fetchPage: async () => assert.fail('resumed catalog should not restart from the first page'),
+    });
+  };
+  await h.plugin.fetchCatalog();
+  assert.equal(seenResume.nextOffset, 10);
+  assert.equal(h.plugin.catalog.job.articles.length, 4);
+  assert.deepEqual([...h.plugin.selected], [articles[1].id]);
+  assert.equal(h.plugin.catalog.job.endpointExhausted, true);
+});
+
 test('an interrupted album is selectable without overwriting the account-history ledger', { timeout: 5000 }, async () => {
   const albumUrl = 'https://mp.weixin.qq.com/mp/appmsgalbum?__biz=TESTBIZ%3D%3D&album_id=900000001';
   const initialFiles = new Map([['公众号归档', null], [base, null], [manifest, JSON.stringify({ account, articles: [], results: [] })]]);

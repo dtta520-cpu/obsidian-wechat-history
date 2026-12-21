@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { candidatesFromBytes, candidateFromUrl, publicArticleUrl, parseArticle, parseHistoryPage, parseAuthorPage, enumerateHistory, WechatHttp, entities, wechatUserAgent } from '../src/core.mjs';
+import { candidatesFromBytes, candidateFromUrl, publicArticleUrl, parseArticle, parseHistoryPage, parseAuthorPage, enumerateHistory, WechatHttp, HistoryProvider, entities, wechatUserAgent } from '../src/core.mjs';
 import { scanCaches } from '../src/cache.mjs';
 
 const biz = 'TESTBIZ==';
@@ -50,6 +50,12 @@ test('history preserves same-title articles and all secondary entries', () => {
   assert.equal(page.nextOffset, 10);
 });
 
+test('history homepage rate-limit pages stop as RATE_LIMITED', async () => {
+  const http = new WechatHttp({ intervalMs: 0, fetchImpl: async () => new Response('操作频繁，请稍后再试', { status: 200 }) });
+  const provider = new HistoryProvider(http);
+  await assert.rejects(provider.prepare(biz, { fields: { uin: 'FAKE_USER', key: 'FAKE_SECRET', pass_ticket: 'FAKE_TICKET' } }), { code: 'RATE_LIMITED' });
+});
+
 test('server errors or malformed responses never become an empty complete history', () => {
   assert.throws(() => parseHistoryPage({ ret: -3 }, biz, 0), { code: 'AUTH_REQUIRED' });
   assert.throws(() => parseHistoryPage({ ret: 200013 }, biz, 0), { code: 'RATE_LIMITED' });
@@ -85,6 +91,23 @@ test('page budget is incomplete, checkpoint happens before failure', async () =>
 test('an ambiguous empty page is incomplete', async () => {
   const firstPage = parseHistoryPage({ ret: 0, can_msg_continue: 1, next_offset: 10, general_msg_list: '{"list":[]}' }, biz, 0);
   await assert.rejects(enumerateHistory({ firstPage, fetchPage: async () => assert.fail() }), { code: 'PAGINATION_UNCERTAIN' });
+});
+
+test('history enumeration can resume from a previous incomplete catalog', async () => {
+  const first = parseHistoryPage(payload(1, 10, 1), biz, 0);
+  const resumedPage = parseHistoryPage(payload(2, 20, 1), biz, 10);
+  const offsets = [];
+  const result = await enumerateHistory({
+    firstPage: resumedPage, initialArticles: first.articles, initialPages: [{ offset: 0, nextOffset: 10, signature: 'prior', unresolved: 0 }],
+    fetchPage: async offset => {
+      offsets.push(offset);
+      return parseHistoryPage({ ret: 0, next_offset: 20, can_msg_continue: 0, general_msg_list: '{"list":[]}' }, biz, offset);
+    },
+  });
+  assert.deepEqual(offsets, [20]);
+  assert.equal(result.articles.length, 4);
+  assert.equal(result.pages[0].offset, 0);
+  assert.equal(result.coverage, 'ENDPOINT_EXHAUSTED_UNVERIFIED');
 });
 
 test('desktop user agents stay platform-specific and requests send the selected value', async () => {

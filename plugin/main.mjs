@@ -43,7 +43,7 @@ export default class WechatArchivePlugin extends Plugin {
     this.checkpointWrites = Promise.resolve(); this.catalogArticleIds = new Set();
     this.catalog = null; this.selected = new Set(); this.savedIds = new Set();
     this.status = Platform.isMacOS
-      ? '准备就绪。可保存单篇文章和公开合集；Mac 公众号历史目录适配为实验功能，需要可读取的微信 4.x 网页缓存。'
+      ? '准备就绪。可保存单篇文章和公开合集；获取公众号历史目录需要已登录的 Mac 微信 4.x，以及可读取的网页缓存。'
       : '准备就绪。粘贴文章链接可直接保存单篇；获取公众号历史目录需要先登录电脑微信。'; this.completed = 0; this.total = 0;
     this.lastSingleFile = '';
     this.historyConnection = null;
@@ -365,7 +365,14 @@ export default class WechatArchivePlugin extends Plugin {
       this.running = false; this.refreshViews();
     }
   }
-  async readHistory(account, http, onPage) {
+  historyResume(prior) {
+    if (!prior || prior.endpointExhausted || prior.scope?.type === 'album' || !Array.isArray(prior.articles) || !prior.articles.length) return null;
+    if (!Array.isArray(prior.pages) || !prior.pages.length) return null;
+    const nextOffset = prior.pages.at(-1)?.nextOffset;
+    if (!Number.isInteger(nextOffset) || nextOffset <= 0) return null;
+    return { articles: prior.articles, pages: prior.pages, nextOffset, selection: prior.selection };
+  }
+  async readHistory(account, http, onPage, resume = null) {
     const roots = await discoverCaches();
     if (!roots.length) throw new ProbeError('CACHE_ROOT_MISSING', '没有找到微信网页缓存。');
     const inspected = Platform.isMacOS ? { candidates: [] }
@@ -380,18 +387,19 @@ export default class WechatArchivePlugin extends Plugin {
     for (const candidate of inspected.candidates) merged.set(candidate.identity, candidate);
     const candidates = [...merged.values()].sort((a, b) => Number(Boolean(b.cachedPage)) - Number(Boolean(a.cachedPage)));
     const provider = new HistoryProvider(http);
+    const startOffset = resume?.nextOffset || 0;
     let fields; let firstPage;
     for (const candidate of candidates.slice(0, 5)) {
       this.checkStop();
       try {
         const trial = await provider.prepare(account.biz, candidate);
-        const page = await provider.page(account.biz, trial, 0);
-        if (page.articles.length) { fields = trial; firstPage = page; break; }
+        const page = await provider.page(account.biz, trial, startOffset);
+        if (page.articles.length || (resume && page.messageCount === 0 && page.canContinue === false)) { fields = trial; firstPage = page; break; }
       } catch (error) { if (error.code !== 'AUTH_REQUIRED') throw error; }
     }
     if (!fields) throw new ProbeError('AUTH_REQUIRED', '缓存会话未通过验证。');
-    this.update('已连接微信，正在获取历史文章目录…');
-    return enumerateHistory({ firstPage, maxPages: 2000,
+    this.update(resume ? `已连接微信，正在从已取得的 ${resume.articles.length} 篇继续读取历史目录…` : '已连接微信，正在获取历史文章目录…');
+    return enumerateHistory({ firstPage, maxPages: 2000, initialArticles: resume?.articles || [], initialPages: resume?.pages || [],
       fetchPage: async offset => { this.checkStop(); return provider.page(account.biz, fields, offset); }, onPage,
     });
   }
@@ -434,14 +442,17 @@ export default class WechatArchivePlugin extends Plugin {
       const job = { version: 1, account, source, scope, status: 'CONNECTING', startedAt: new Date().toISOString(), articles: [], pages: [],
         results: [...results.values()], endpointExhausted: false, directoryStatus: 'FETCHING', fullHistoryVerified: false, credentialsPersisted: false };
       catalog = { job, base, manifest, root };
+      const resume = scope.type === 'history' ? this.historyResume(prior) : null;
+      if (resume) job.selection = resume.selection || { ids: [] };
       // Keep an existing directory intact until a new page has actually arrived.
       this.update(scope.type === 'album' ? `正在读取「${scope.title}」的合集目录…` : `正在尝试连接「${account.nickname}」的微信页面；已有连接可直接使用…`);
       const onPage = async state => {
           // A response already in flight when Stop was clicked is still useful.
           // Publish and checkpoint it before honoring cancellation.
+          const firstPublish = this.catalog?.job !== job;
           job.articles = state.articles; job.pages = [...state.pages]; job.unresolved = state.unresolved;
           job.status = 'ENUMERATING'; this.total = state.articles.length;
-          await this.setCatalog(job, base, manifest);
+          await this.setCatalog(job, base, manifest, Boolean(resume) && firstPublish);
           job.selection = { ids: [...this.selected] };
           this.update(this.stopping ? `正在停止拉取，已保留 ${this.total} 篇文章目录。`
             : `已取得 ${this.total} 篇文章，正在继续读取${scope.type === 'album' ? '合集' : '历史'}目录；可边拉取边勾选。`);
@@ -450,7 +461,7 @@ export default class WechatArchivePlugin extends Plugin {
       };
       const history = scope.type === 'album'
         ? await enumerateAlbum({ provider: albumProvider, target, firstPage, onPage, checkStop: () => this.checkStop() })
-        : await this.readHistory(account, http, onPage);
+        : await this.readHistory(account, http, onPage, resume);
       this.checkStop();
       job.articles = history.articles; job.pages = history.pages; job.unresolved = history.unresolved;
       if (scope.type === 'album') {
@@ -627,7 +638,7 @@ class ArchiveView extends ItemView {
     this.statusEl = content.createDiv({ cls: 'wechat-status' });
     this.connectionHelp = content.createDiv({ cls: 'wechat-connection-help', attr: { 'aria-label': '连接电脑微信' } });
     this.connectionTitle = this.connectionHelp.createEl('h3');
-    this.connectionHelp.createEl('p', { text: '在已登录的电脑微信中找到这个公众号，进入可向下翻动的历史文章页；也可尝试从文章顶部的公众号名称进入。若仍无法连接，使用下方备用主页链接在微信内打开。' });
+    this.connectionHelp.createEl('p', { text: '在已登录的电脑微信中找到这个公众号，进入可向下翻动的历史文章页；也可尝试从文章顶部的公众号名称进入。若仍无法连接，使用下方备用主页链接在微信内打开。若微信提示操作频繁，请稍后再打开主页。' });
     this.connectionHint = this.connectionHelp.createEl('p', { cls: 'wechat-caveat' });
     const connectionActions = this.connectionHelp.createDiv({ cls: 'wechat-actions' });
     this.retryConnection = connectionActions.createEl('button', { text: '重新检测连接', cls: 'mod-cta' });

@@ -200,6 +200,7 @@ export class HistoryProvider {
       for (const key of ['uin', 'key', 'pass_ticket', 'devicetype', 'version', 'lang']) if (fields[key]) url.searchParams.set(key, fields[key]);
       const result = await this.http.get(url.href, { Cookie: authCookie(fields) });
       collectCookies(fields, result.cookies);
+      if (/操作频繁|访问过于频繁/.test(result.body)) throw new ProbeError('RATE_LIMITED', '微信提示访问过于频繁，请稍后再试。');
       const token = result.body.match(/poc_token\s*[:=]\s*["']([^"']+)["']/);
       if (token) fields.poc_token = token[1];
       for (const rawCookie of result.cookies) {
@@ -215,7 +216,10 @@ export class HistoryProvider {
     for (const key of ['uin', 'key', 'pass_ticket', 'appmsg_token', 'poc_token', 'wxtoken', 'devicetype', 'version', 'lang']) if (fields[key]) url.searchParams.set(key, fields[key]);
     const response = await this.http.get(url.href, { Referer: fields.referer || historyHome(biz), Cookie: authCookie(fields), Accept: 'application/json,text/plain,*/*', 'X-Requested-With': 'XMLHttpRequest' });
     let payload;
-    try { payload = JSON.parse(response.body); } catch { throw new ProbeError('AUTH_REQUIRED', '历史接口未返回 JSON，可能需要重新登录或完成验证。'); }
+    try { payload = JSON.parse(response.body); } catch {
+      throw new ProbeError(/操作频繁|访问过于频繁/.test(response.body) ? 'RATE_LIMITED' : 'AUTH_REQUIRED',
+        /操作频繁|访问过于频繁/.test(response.body) ? '微信提示访问过于频繁，请稍后再试。' : '历史接口未返回 JSON，可能需要重新登录或完成验证。');
+    }
     return parseHistoryPage(payload, biz, offset);
   }
 }
@@ -336,10 +340,11 @@ export function parseHistoryPage(payload, biz, offset) {
   };
 }
 
-export async function enumerateHistory({ firstPage, fetchPage, onPage = async () => {}, maxPages = 2000, initialArticles = [] }) {
+export async function enumerateHistory({ firstPage, fetchPage, onPage = async () => {}, maxPages = 2000, initialArticles = [], initialPages = [] }) {
   const articles = new Map(initialArticles.map(article => [article.id, article]));
-  const pages = []; const signatures = new Set(); const offsets = new Set(); let page = firstPage;
-    let unresolved = 0;
+  const pages = [...initialPages]; const signatures = new Set(initialPages.map(item => item.signature).filter(Boolean));
+  const offsets = new Set(initialPages.map(item => item.offset)); let page = firstPage;
+    let unresolved = initialPages.reduce((sum, item) => sum + (item.unresolved || 0), 0);
   for (let n = 0; n < maxPages; n++) {
     if (offsets.has(page.offset)) throw new ProbeError('PAGINATION_LOOP', '历史列表游标重复，任务未完成。');
     offsets.add(page.offset);
