@@ -1,6 +1,6 @@
 {
   "name": "obsidian-wechat-history",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -20,6 +20,11 @@
     "acorn": "^8.19.0",
     "linkedom": "^0.18.14",
     "turndown": "^7.2.4"
+  },
+  "overrides": {
+    "linkedom": {
+      "htmlparser2@10": "11.0.0"
+    }
   },
   "description": "Obsidian plugin for archiving WeChat public-account articles on Windows and macOS.",
   "repository": {

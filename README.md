@@ -6,7 +6,7 @@
 
 把微信公众号文章保存到 **Windows / macOS 桌面版 Obsidian**：可以粘贴链接直接保存单篇，也可以在拉取公众号历史目录或合集目录时勾选，随时停止并保存所选。文章生成 Markdown 笔记，图片可下载到本地。
 
-当前版本：**0.5.4**。插件独立运行，不需要 AI、wechatDownload、微信读书、MCP 服务，也不需要额外安装 Python、Node.js 或 Docker。
+当前版本：**0.5.5**。插件独立运行，不需要 AI、wechatDownload、微信读书、MCP 服务，也不需要额外安装 Python、Node.js 或 Docker。
 
 ### 主要功能
 
@@ -67,12 +67,12 @@
 
 #### 保存一个公众号的历史文章
 
-1. 登录电脑微信（Windows；Mac 微信 4.x 为实验支持）。
+1. 登录电脑微信。Mac 需使用微信 4.x，并允许 Obsidian 读取微信网页缓存。
 2. 点击 Obsidian 左侧绿色归档图标，或右下角的 **微信公众号归档** 按钮。也可以在命令面板搜索插件英文名称。
 3. 粘贴目标公众号任意一篇文章的链接，例如 `https://mp.weixin.qq.com/s/...`。
 4. 直接点击 **获取文章目录**。插件先尝试已有微信连接；连接有效时直接读取目录，无需预先复制主页链接。
 5. 只有提示未连接时，才在电脑微信内找到该公众号并打开可向下翻动的历史文章页，也可尝试从文章顶部的公众号名称进入。向下翻动几屏后返回 Obsidian，插件会自动重试一次。
-6. 若仍未连接，点击 **复制备用主页链接**，把链接发到微信文件传输助手，在 **电脑微信内部** 打开，再点击 **重新检测连接**。
+6. 若仍未连接，点击 **复制备用主页链接**，把链接发到微信文件传输助手，在 **电脑微信内部** 打开，再点击 **重新检测连接**。若微信提示操作频繁，请等待后再打开主页，不要连续重试。
 7. 目录会逐页显示，拉取过程中即可搜索和勾选，无需等全部拉完。可以点击 **停止拉取并保存所选**，或等待拉取结束后点击 **保存所选文章**。目录获取本身不下载正文。
 
 自动重试仅属于你刚刚发起的目录请求，有效期为 10 分钟，不轮询缓存。可点击 **取消等待**；更换链接、保存文件夹或发起单篇保存也会取消等待。验证、频率限制、系统权限错误及已开始分页后的错误不会自动重试。等待连接不会覆盖已有目录或索引。
@@ -96,7 +96,7 @@
 - 拉取目录时点击 **停止**，会在当前请求结束后保留已取得的目录和勾选，可直接保存所选文章；目录及索引会标注“部分目录”，不会被误认为已经拉完。保存正文不会补全目录。
 - 保存文章时点击 **停止**，保留已保存的笔记，未完成的勾选可以继续保存。
 - 每页目录和勾选都会写入本地记录。重新打开面板或重启插件，可恢复上次取得的目录（包括部分目录）和未完成的选择，无需联网。
-- 点击 **刷新文章目录** 从头重新获取当前目录、检查新文章；目前不从上次停止的分页位置续拉。刷新尚未取得新页面就失败或停止时，保留旧目录。更换来源链接或保存文件夹后，需要重新获取目录。
+- 点击 **刷新文章目录** 时，未完成的公众号历史目录如有有效的分页记录，会从上次的位置继续。已完成的目录和合集会从头刷新。刷新尚未取得新页面就失败或停止时，保留旧目录。更换来源链接或保存文件夹后，需要重新获取目录。
 - 已有同来源笔记及使用者修改会保留；未勾选文章不会被下载或删除。
 
 ### 文件保存在哪里
@@ -179,7 +179,7 @@ npm run check
 
 构建产物位于 `dist/wechat-history-archive/`；运行所需第三方库已打包到 `main.js`，最终用户不需要开发环境。测试使用虚构会话和本地样例，不连接实际微信账号。构建会将 CSS 解析依赖中的动态错误类型查找替换为静态映射，保留依赖许可，并在上游代码变化时停止构建。
 
-发布标签必须与 `manifest.json` 的版本完全一致，例如 `0.5.4`，不加 `v` 前缀。社区安装要求 Release 单独附上 `main.js`、`manifest.json` 和 `styles.css`。
+发布标签必须与 `manifest.json` 的版本完全一致，例如 `0.5.5`，不加 `v` 前缀。社区安装要求 Release 单独附上 `main.js`、`manifest.json` 和 `styles.css`。
 
 采用 [MIT 许可证](LICENSE)。项目及第三方许可全文包含在 `main.js` 的注释中；手动安装包还附带 `LICENSE` 和 `THIRD-PARTY-NOTICES.txt`。更新记录见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -191,7 +191,7 @@ npm run check
 
 Save individual or selected WeChat Official Account (微信公众号) articles as Markdown notes with local images in **Obsidian on Windows or macOS**. Save one article directly, or fetch an account's currently accessible history or a native WeChat album and choose which articles to save.
 
-Version: **0.5.4**. The plugin runs inside Obsidian. End users do not need Python, Node.js, Docker, AI, an MCP server, wechatDownload, or WeChat Read.
+Version: **0.5.5**. The plugin runs inside Obsidian. End users do not need Python, Node.js, Docker, AI, an MCP server, wechatDownload, or WeChat Read.
 
 ### Features
 
@@ -258,7 +258,7 @@ Use title search, **全选当前结果** (select visible results), **勾选当�
 
 **停止拉取并保存所选** stops pagination after the current request, retains its entries, then saves only the articles selected at the click. Pressing **停止** again cancels the queued save. Verification, rate limits, or other fetch errors also cancel it and report the problem.
 
-Click **停止** (stop) to stop after the current request and retain fetched entries, selections, and saved notes. Partial catalogs remain selectable and are explicitly labeled incomplete in the panel and index, even after selected article bodies are saved. Each page and selection change is recorded locally; reopening the panel or restarting the plugin restores the latest catalog and unfinished selections without a network request. **刷新文章目录** (refresh directory) starts a fresh enumeration; it does not resume the old page cursor. If a refresh stops or fails before receiving a new page, the previous catalog is preserved.
+Click **停止** (stop) to stop after the current request and retain fetched entries, selections, and saved notes. Partial catalogs remain selectable and are explicitly labeled incomplete in the panel and index, even after selected article bodies are saved. Each page and selection change is recorded locally; reopening the panel or restarting the plugin restores the latest catalog and unfinished selections without a network request. **刷新文章目录** (refresh directory) resumes an unfinished account history when a valid page position was saved. Completed directories and albums refresh from the beginning. If a refresh stops or fails before receiving a new page, the previous catalog is preserved.
 
 #### Archive one album
 
@@ -343,7 +343,7 @@ npm run check
 
 Build output: `dist/wechat-history-archive/`. Runtime libraries are bundled into `main.js`; users need no development runtime. Tests use synthetic sessions and local fixtures, not real WeChat accounts.
 
-Release tags must exactly match `manifest.json`, such as `0.5.4`, without a `v` prefix. Attach `main.js`, `manifest.json`, and `styles.css` individually for community installation. The ZIP is also supplied for manual installation.
+Release tags must exactly match `manifest.json`, such as `0.5.5`, without a `v` prefix. Attach `main.js`, `manifest.json`, and `styles.css` individually for community installation. The ZIP is also supplied for manual installation.
 
 ### License and support
 
