@@ -73,7 +73,9 @@ test('完整性检查离线、只读，发现缺失、重复、冲突、重命�
   assert.equal(h.view.rowControls.length, 4);
   assert.equal(h.view.metrics.images.textContent, '0');
   await h.view.rebuild.onclick();
-  assert.deepEqual(h.writes, [manifest, index]);
+  assert.deepEqual(h.writes, [], 'preview is read only');
+  await h.view.preview.confirm.onclick();
+  assert.deepEqual(h.writes, [index, manifest]);
   assert.match(h.files.get(index), /待补图笔记 \*\*1 篇/);
   assert.match(h.files.get(index), /重复笔记（2 份）/);
   assert.ok(h.files.get(index).includes(encodeURIComponent('重复.md')));
@@ -100,6 +102,8 @@ test('补回 0.6.0 本地附件只下载匹配指纹，保留改名、批注、�
     h.requests.push(url); return { body: body(img('unrelated') + img() + img()) };
   } });
   await h.view.retryImages.onclick();
+  assert.equal(h.requests.length, 0);
+  await h.view.preview.confirm.onclick();
   assert.deepEqual(h.images, [cdn + '1']);
   assert.deepEqual(h.requests, [a.url]);
   assert.ok(h.files.has(imagePath));

@@ -1,3 +1,4 @@
+import { archiveIndex } from '../src/archive-index.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pluginHarness } from '../test-support/plugin-harness.mjs';
@@ -86,6 +87,7 @@ test('05 刷新完整目录且列表无变化时，应保留之前勾选的未�
 test('06 标题在第 80 个 UTF-16 单元遇到表情符号时，索引仍应能生成', async () => {
   const long = article(100, '文'.repeat(79) + '🌞');
   const h = await setup({articles:[long],ids:[long.id]});
+  h.files.set(index, archiveIndex(JSON.parse(h.files.get(manifest))));
   await h.plugin.saveSelected();
   assert.equal(h.plugin.completed, 1);
   assert.match(h.files.get(index),/已保存文字 \*\*1 条/,h.plugin.status);
@@ -225,7 +227,7 @@ test('bulk save uses known paths and scans once if notes move after loading', as
     }
     const read = vault.read;
     let reads = 0, scans = 0, requests = 0;
-    vault.read = async file => { reads++; return read(file); };
+    vault.read = async file => { if (file.path !== index && file.path !== manifest) reads++; return read(file); };
     const accountFiles = plugin.accountFiles.bind(plugin);
     plugin.accountFiles = folder => { scans++; return accountFiles(folder); };
     plugin.createHttp = () => ({ get: async () => { requests++; throw new Error('unexpected request'); } });

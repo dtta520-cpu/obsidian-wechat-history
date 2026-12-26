@@ -1,6 +1,6 @@
 {
   "name": "obsidian-wechat-history",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -9,9 +9,9 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test",
+    "test": "node --import ./test-support/offline.mjs --test",
     "check": "npm run build && npm test",
-    "benchmark": "npm run build && node --expose-gc benchmarks/catalog.mjs"
+    "benchmark": "npm run build && node --expose-gc benchmarks/catalog.mjs 50000 && node --expose-gc benchmarks/catalog.mjs 100000"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

@@ -46,17 +46,24 @@ export class ArticleList {
     this.controls.get(this.items[index].id)?.checkbox.focus({ preventScroll: true });
   }
   makeControl(article) {
-    const row = this.el.createEl('label', { cls: 'wechat-article-row', attr: { 'data-article-id': article.id } });
-    const checkbox = row.createEl('input', { attr: { type: 'checkbox' } });
+    const row = this.el.createEl('div', { cls: 'wechat-article-row', attr: { 'data-article-id': article.id } });
+    const label = row.createEl('label', { cls: 'wechat-article-main' });
+    const checkbox = label.createEl('input', { attr: { type: 'checkbox' } });
     checkbox.onchange = () => {
       if (!this.plugin.canSelectArticles()) return;
       if (checkbox.checked) this.plugin.selected.add(article.id); else this.plugin.selected.delete(article.id);
       return this.plugin.selectionChanged();
     };
-    const body = row.createDiv({ cls: 'wechat-article-details' });
+    const body = label.createDiv({ cls: 'wechat-article-details' });
     const title = body.createSpan({ cls: 'wechat-article-title' });
     const meta = body.createDiv({ cls: 'wechat-article-meta' });
-    return { row, checkbox, title, date: meta.createSpan(), state: meta.createSpan() };
+    const open = row.createEl('button', { cls: 'wechat-open-note', text: '打开' });
+    open.onclick = () => {
+      const result = this.plugin.catalog.resultsById.get(article.id);
+      if (result?.duplicateFiles?.length) this.view.showCopies(article, result);
+      else return this.plugin.openLocalNote(article);
+    };
+    return { row, checkbox, open, title, date: meta.createSpan(), state: meta.createSpan() };
   }
   render(force = false) {
     const { items, el, plugin } = this;
@@ -82,6 +89,11 @@ export class ArticleList {
       if (checkbox.disabled !== !selectable) checkbox.disabled = !selectable;
       const label = plugin.articleState(article);
       const result = plugin.catalog.resultsById.get(article.id);
+      control.open.hidden = !plugin.savedIds.has(article.id);
+      if (!control.open.hidden) {
+        control.open.setText(result?.duplicateFiles?.length ? '查看副本' : '打开');
+        control.open.setAttribute('aria-label', control.open.textContent + ' · ' + article.title);
+      }
       const details = result?.duplicateFiles?.length ? ' · ' + [result.file, ...result.duplicateFiles].join('、') : '';
       const description = `第 ${i + 1}/${count} 篇 · ${article.title} · ${label}${details}`;
       if (control.description !== description) {

@@ -43,23 +43,24 @@ export function remoteEmbeds(text, failedImageIds) {
   return refs;
 }
 
-export function localEmbeds(text) {
+export function localEmbeds(text, file = '') {
+  const depth = file.split('/').length - 1;
   const refs = [];
   for (const line of bodyLines(text)) {
-    const pattern = /`+[^`]*`+|!\[[^\]\r\n]*\]\((?:\.\/)?(?:附件|%E9%99%84%E4%BB%B6)\/([a-f0-9]{24}\.(?:jpg|png|gif|webp|avif))\)|!\[\[(?:附件\/)?([a-f0-9]{24}\.(?:jpg|png|gif|webp|avif))(?:\|[^\]]*)?\]\]/gi;
+    const pattern = /`+[^`]*`+|!\[[^\]\r\n]*\]\((?:\.\/)?((?:\.\.\/)*)(?:附件|%E9%99%84%E4%BB%B6)\/([a-f0-9]{24}\.(?:jpg|png|gif|webp|avif))\)|!\[\[(?:附件\/)?([a-f0-9]{24}\.(?:jpg|png|gif|webp|avif))(?:\|[^\]]*)?\]\]/gi;
     for (const match of line[0].matchAll(pattern)) {
-      const name = match[1] || match[2];
-      if (!name) continue;
-      const start = line.index + match.index + (match[1] ? match[0].length - name.length - 1 : match[0].indexOf(name));
+      const name = match[2] || match[3];
+      if (!name || (match[1] && match[1].length !== 3 * depth)) continue;
+      const start = line.index + match.index + (match[2] ? match[0].length - name.length - 1 : match[0].indexOf(name));
       refs.push({ name, start, end: start + name.length });
     }
   }
   return refs;
 }
 
-export function imageInventory(text, exists) {
+export function imageInventory(text, exists, file) {
   const imageFiles = [], missingImages = [];
-  for (const name of new Set(localEmbeds(text).map(ref => ref.name))) {
+  for (const name of new Set(localEmbeds(text, file).map(ref => ref.name))) {
     (exists(name) ? imageFiles : missingImages).push(name);
   }
   return { imageFiles, imagesSaved: imageFiles.length, missingImages };
@@ -92,20 +93,25 @@ export async function repairImages(text, result, save, checkStop, lost = [], ori
     refs.push({ ...ref, id: imageReferenceId(url), url });
   }
   const edits = [];
-  let repaired = 0;
-  for (const ref of refs) {
-    checkStop();
+  // Resume at the first unattempted image, even when every earlier URL
+  // returned a permanent failure. A later explicit pass can retry those.
+  const cursor = result.nextImageId ? refs.findIndex(ref => ref.id === result.nextImageId) : -1;
+  let repaired = 0, stopped, nextImageId;
+  for (const [i, ref] of refs.entries()) {
     const { id, url, start, end, name } = ref;
     if (!replacements.has(id)) {
-      try { replacements.set(id, await save(url)); }
-      catch (error) {
-        if (stopBatch(error)) throw error;
+      if (i < cursor || stopped) replacements.set(id, null);
+      else try {
+        checkStop();
+        replacements.set(id, await save(url));
+      } catch (error) {
+        if (stopBatch(error)) { stopped = error; nextImageId = id; }
         replacements.set(id, null);
       }
     }
     const dest = replacements.get(id);
     if (!dest) { if (name) missing.add(name); else failed.add(id); continue; }
-    const replacement = name ? dest.slice('附件/'.length) : dest;
+    const replacement = name ? dest.slice('附件/'.length) : '../'.repeat((result.file || '').split('/').length - 1) + dest;
     if (text.slice(start, end) !== replacement) edits.push({ start, end, replacement });
     repaired++;
   }
@@ -117,6 +123,24 @@ export async function repairImages(text, result, save, checkStop, lost = [], ori
   const warnings = (result.warnings || []).filter(code => !/^IMAGE_/.test(code)
     || ['IMAGE_HOST_NOT_ALLOWED', 'IMAGE_URL_INVALID', 'IMAGE_REMOTE_ONLY'].includes(code));
   if (failed.size) warnings.push('IMAGE_FAILED');
-  return { text: output + text.slice(offset), repaired, failed: failed.size + missing.size,
-    result: { ...result, warnings, failedImageIds: [...failed], missingImages: [...missing] } };
+  return { text: output + text.slice(offset), repaired, failed: failed.size + missing.size, stopped,
+    result: { ...result, warnings, nextImageId, failedImageIds: [...failed], missingImages: [...missing] } };
+}
+// A crash between creating a verified body and writing the task checkpoint
+// should not silently orphan its image queue. Never infer permission to fetch
+// arbitrary embeds added by the user or intentionally kept remote.
+const pendingPrefix = '<!-- wechat-history-archive:pending-images ';
+export function markPendingImages(markdown, ids) {
+  return ids.length ? markdown + '\n' + pendingPrefix + fingerprint(ids.join('\n')) + ' -->\n' : markdown;
+}
+
+export function pendingImages(text) {
+  if (!text.includes(pendingPrefix)) return [];
+  const ids = [...new Set(remoteEmbeds(text).map(ref => ref.id))];
+  return ids.length && text.includes(pendingPrefix + fingerprint(ids.join('\n')) + ' -->') ? ids : [];
+}
+
+export function updateImageMarker(text, failedImageIds) {
+  return text.replace(/\n<!-- wechat-history-archive:pending-images [a-f0-9]{64} -->\n$/,
+    () => failedImageIds.length ? '\n' + pendingPrefix + fingerprint(failedImageIds.join('\n')) + ' -->\n' : '');
 }

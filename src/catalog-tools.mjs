@@ -9,11 +9,11 @@ export const localDate = value => {
 export const statusLabels = {
   all: '全部状态', pending: '待归档', saved: '已归档', failed: '保存失败', unavailable: '访问受限',
   images: '待补图', localImages: '含本地图片', recent: '本次新增', selected: '已勾选', missing: '笔记缺失',
-  duplicate: '重复笔记', problem: '完整性异常',
+  duplicate: '重复笔记', empty: '疑似空正文', suspicious: '图片异常', problem: '完整性异常',
 };
 
 export const integrityIssue = result => Boolean(result?.status === 'missing' || result?.duplicateFiles?.length
-  || result?.missingImages?.length || result?.code === 'FILE_CONFLICT' || result?.readError);
+  || result?.missingImages?.length || result?.emptyBody || result?.suspiciousImages?.length || result?.code === 'FILE_CONFLICT' || result?.readError);
 
 function matchesStatus(id, filter, results, recent, selected) {
   if (filter === 'all') return true;
@@ -28,6 +28,8 @@ function matchesStatus(id, filter, results, recent, selected) {
     case 'localImages': return ['saved', 'existing'].includes(item?.status) && (item.imageFiles?.length ?? item.imagesSaved) > 0;
     case 'missing': return item?.status === 'missing';
     case 'duplicate': return item?.duplicateFiles?.length;
+    case 'empty': return item?.emptyBody;
+    case 'suspicious': return item?.suspiciousImages?.length;
     case 'problem': return integrityIssue(item);
     default: return !item || item.status === 'missing';
   }
@@ -170,7 +172,8 @@ export async function taskSource(job, filename, checkStop = () => {}) {
   if (job.pendingNewIds && !Array.isArray(job.pendingNewIds)) invalid();
   if (job.pages !== undefined && !Array.isArray(job.pages)) invalid();
   if (job.results.some(item => (item.file !== undefined && typeof item.file !== 'string')
-    || (item.duplicateFiles && !Array.isArray(item.duplicateFiles)))) invalid();
+    || (item.duplicateFiles && !Array.isArray(item.duplicateFiles))
+    || (item.suspiciousImages && !Array.isArray(item.suspiciousImages)))) invalid();
   if ((job.selection?.ids && !Array.isArray(job.selection.ids))
     || (job.pendingSelectionIds && !Array.isArray(job.pendingSelectionIds))) invalid();
   const type = job.scope?.type || 'history';

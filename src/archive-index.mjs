@@ -2,11 +2,13 @@ import { noteName } from './article-format.mjs';
 import { localDate, catalogStats, needsImages, resultMap } from './catalog-tools.mjs';
 export { localDate };
 
-// Linked files must be direct children of the task folder, even for old or
-// externally edited ledgers. An invalid name falls back to the public article.
+// Only relative note paths inside the current account may be used in links.
+export function validNotePath(file) {
+  return typeof file === 'string' && /\.md$/i.test(file) && !/[:\\\x00-\x1f\ud800-\udfff]/u.test(file)
+    && file.split('/').every(part => part && !part.startsWith('.') && !/[. ]$/.test(part));
+}
 function localTarget(file) {
-  if (typeof file !== 'string' || !/^[^./\\\r\n][^/\\\r\n]*\.md$/i.test(file) || /[\ud800-\udfff]/u.test(file)) return null;
-  return encodeURIComponent(file).replace(/\(/g, '%28').replace(/\)/g, '%29');
+  return validNotePath(file) ? file.split('/').map(encodeURIComponent).join('/').replace(/\(/g, '%28').replace(/\)/g, '%29') : null;
 }
 
 export function generatedIndex(text) {
@@ -63,6 +65,8 @@ export function archiveIndex(job) {
         });
         notes.push(`重复笔记（${item.duplicateFiles.length + 1} 份） ${links.join('、')}`.trimEnd());
       }
+      if (item?.emptyBody) notes.push('疑似空正文，请核对');
+      if (item?.suspiciousImages?.length) notes.push('图片异常，请核对');
       if (needsImages(item)) notes.push(item.missingImages?.length ? `待补图，缺少 ${item.missingImages.length} 个附件` : '待补图');
       return [`- ${localDate(article.publishedAt)} [${escape(article.title)}](${target})`, ...notes].join(' — ');
     }), '',

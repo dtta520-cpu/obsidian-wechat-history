@@ -1,3 +1,4 @@
+import { archiveIndex } from '../src/archive-index.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pluginHarness } from '../test-support/plugin-harness.mjs';
@@ -23,7 +24,7 @@ const record = (articles = items, nickname = '甲号') => ({
 });
 const fault = code => Object.assign(new Error(code), { code });
 async function setup(job = record(), extra = []) {
-  const initialFiles = new Map([[root, null], [base, null], [manifest, JSON.stringify(job)], [index, '原始索引'], ...extra]);
+  const initialFiles = new Map([[root, null], [base, null], [manifest, JSON.stringify(job)], [index, archiveIndex(job)], ...extra]);
   const h = await pluginHarness({ settings: { articleUrl: job.source, outputFolder: root, lastCatalog: manifest,
     lastIndex: index, downloadImages: true }, initialFiles });
   h.requests = [];
@@ -69,8 +70,10 @@ test('增量遇到整页已知文章才停止，保留目录、勾选和分页�
   const reopened = await pluginHarness({ settings: h.settings, initialFiles: h.files });
   assert.equal(reopened.plugin.catalog.job.articles.length, 5);
   assert.equal(reopened.plugin.selected.size, 3);
+  const beforeEmpty = h.files.get(manifest);
   await h.plugin.checkUpdates();
-  assert.deepEqual(JSON.parse(h.files.get(manifest)).lastIncrement.ids, []);
+  assert.deepEqual(Array.from((await h.plugin.readJob(manifest)).lastIncrement.ids), []);
+  assert.equal(h.files.get(manifest), beforeEmpty, 'No-op check leaves the full ledger unchanged');
   assert.equal(h.view.newOnly.hidden, false, 'Earlier additions remain available until saved');
   assert.equal(h.view.rowControls.length, 5);
   h.view.newOnly.onclick();
@@ -94,7 +97,7 @@ test('检查新增只接受可核实的结果，中断、限流、空响应和�
     });
     await h.plugin.checkUpdates();
     assert.equal(h.files.get(manifest), prior);
-    assert.equal(h.files.get(index), '原始索引');
+    assert.equal(h.files.get(index), archiveIndex(JSON.parse(prior)));
     assert.equal(h.plugin.catalog.job.articles.length, 3);
     assert.equal(h.plugin.selected.size, 1);
     assert.equal(h.plugin.running, false);
@@ -202,7 +205,7 @@ test('标题和北京时间日期筛选可组合，日期包含边界，未知�
   assert.equal(h.plugin.selected.size, 2);
 });
 
-test('一键重试只请求失败文章，不扩大到已勾选、访问受限或冲突条目', async () => {
+test('明确选择整个任务重试只请求失败文章，不扩大到已勾选、访问受限或冲突条目', async () => {
   const job = record([article(9), ...items]);
   job.results = [{id: job.articles[0].id, status: 'failed', code:'BODY_UNAVAILABLE'},
     {id: items[1].id, status: 'unavailable', code:'ARTICLE_PRIVATE'},
@@ -212,6 +215,9 @@ test('一键重试只请求失败文章，不扩大到已勾选、访问受限�
   assert.equal(h.view.metrics.unavailable.textContent,'1');
   assert.equal(h.view.retryFailed.disabled, false);
   await h.view.retryFailed.onclick();
+  assert.deepEqual(h.requests, []);
+  h.view.preview.scopes.all.onclick();
+  await h.view.preview.confirm.onclick();
   assert.deepEqual(h.requests,[article(9).url]);
   assert.deepEqual([...h.plugin.selected], [items[0].id]);
   assert.equal(h.view.metrics.saved.textContent,'1');
@@ -291,6 +297,7 @@ test('补图保留用户批注、其他链接和已存附件，跨重启仅重�
     return picture;
   } });
   await h.view.retryImages.onclick();
+  await h.view.preview.confirm.onclick();
   assert.deepEqual(urls, [writtenUrl, secondUrl]);
   assert.equal(resultOf(h).failedImageIds.length, 1);
   assert.equal(resultOf(h).imagesSaved, 2);

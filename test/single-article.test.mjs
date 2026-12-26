@@ -124,7 +124,8 @@ test('single save respects disabled images, cancellation, and filename conflicts
   const cancelled = await pluginHarness({ settings }); responses(cancelled);
   cancelled.plugin.createImages = () => ({ get: async () => { cancelled.plugin.stopping = true; return { data: Buffer.from('image'), extension: 'png' }; } });
   await cancelled.plugin.saveSingleArticle();
-  assert.equal(record(cancelled).status, 'PAUSED'); assert(!cancelled.files.has(note));
+  assert.equal(record(cancelled).status, 'PAUSED'); assert(cancelled.files.has(note));
+  assert.equal(record(cancelled).results[0].failedImageIds.length, 1);
   const conflict = await pluginHarness({ settings, initialFiles: new Map([['公众号归档', null], [base, null], [note, '使用者的其他文档']]) }); responses(conflict);
   await conflict.plugin.saveSingleArticle();
   assert.equal(conflict.files.get(note), '使用者的其他文档'); assert.equal(record(conflict).error.code, 'FILE_CONFLICT');

@@ -1,3 +1,4 @@
+import { archiveIndex } from '../src/archive-index.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { enumerateHistory, HistoryProvider, parseArticle, WechatHttp } from '../src/core.mjs';
@@ -47,7 +48,7 @@ test('完整刷新中断时，原目录、索引、笔记和选择在重启后�
 test('恢复暂存刷新从断点继续，只有验证完成后才替换目录和清理本次进度', async () => {
   const job = jobFor(120);
   job.selection.ids = [article(25).id];
-  const h = await setup(job, [[index, '上次索引']]);
+  const h = await setup(job, [[index, archiveIndex(job)]]);
   breakRefresh(h, 'PAGE_LIMIT');
   await h.plugin.fetchCatalog();
   const reopened = await pluginHarness({ settings: h.settings, initialFiles: h.files });
@@ -56,7 +57,7 @@ test('恢复暂存刷新从断点继续，只有验证完成后才替换目录�
   let cursor;
   p.readHistory = async (_a, _http, onPage, resume) => {
     cursor = resume?.nextOffset;
-    assert.equal(reopened.files.get(index), '上次索引');
+    assert.equal(reopened.files.get(index), archiveIndex(job));
     return enumerateHistory({ firstPage: page(10, jobFor(112).articles, true),
       initialArticles: resume.articles, initialPages: resume.pages, onPage });
   };
@@ -125,7 +126,7 @@ test('启用分批保存，30 篇后暂停，重新打开后只请求余下 5 �
   const job = jobFor(35);
   job.selection.ids = job.articles.map(a => a.id);
   const h = await setup(job);
-  await h.plugin.saveSelected();
+  await h.plugin.saveSelected({ limit: 30 });
   assert.equal(h.requests.length,30);
   assert.equal(h.plugin.catalog.job.status, 'PAUSED');
   assert.equal(h.plugin.catalog.job.error.code, 'BATCH_LIMIT');
@@ -176,7 +177,8 @@ test('遇到图片限流后不再请求正文或其它图片，重启和重新�
   assert.equal(h.images.length, 1);
   assert.equal(h.requests.length, 1);
   assert.equal(h.settings.pausedUntil, until);
-  assert.equal(h.plugin.selected.size, 5);
+  assert.equal(h.plugin.selected.size, 4);
+  assert.equal(h.plugin.catalog.resultsById.get(job.articles[0].id).failedImageIds.length, 2);
   const resumed = await pluginHarness({ settings: h.settings, initialFiles: h.files });
   const p = resumed.plugin;
   p.createHttp = h.plugin.createHttp;
@@ -186,7 +188,7 @@ test('遇到图片限流后不再请求正文或其它图片，重启和重新�
   assert.equal(h.requests.length, 1); assert.equal(h.images.length, 1);
   assert.match(p.status, /手动继续/);
   await p.checkIntegrity();
-  assert.equal(p.catalog.audit.checked, 0);
+  assert.equal(p.catalog.audit.checked, 1);
   assert.equal(resumed.networkAttempts, 0);
 });
 
@@ -283,8 +285,10 @@ test('单篇超过图片预算会暂停并复用已下载的 150 张，不会重
   assert.equal(h.images.length, 150);
   assert.deepEqual(h.requests, [job.articles[0].url]);
   assert.equal(h.plugin.catalog.job.error.code, 'BATCH_LIMIT');
-  assert.equal(h.plugin.selected.size, 2);
-  assert.equal(h.files.has(notePath(job.articles[0])), false);
+  assert.equal(h.plugin.selected.size, 1);
+  assert.match(h.files.get(notePath(job.articles[0])), /模拟文章正文/);
+  await h.plugin.retryImages();
+  assert.equal(h.requests.length, 1, 'Body must not be downloaded twice');
   await h.plugin.saveSelected();
   assert.equal(h.images.length, 151);
   assert.equal(new Set(h.images).size, 151);
@@ -331,7 +335,7 @@ test('连续 30 篇失败不会挤占下一批的正文额度，重启后仅处�
     h.requests.push(url);
     return { body: '<html>暂时无法取得正文</html>' };
   } });
-  await h.plugin.saveSelected();
+  await h.plugin.saveSelected({ limit: 30 });
   assert.equal(h.requests.length, 30);
   assert.equal(h.plugin.selected.size, 5);
   const reopened = await setup(job, [...h.files]);
@@ -347,7 +351,7 @@ test('手动重试一整批仍失败时，下一次重试优先处理还没轮�
   job.results = job.articles.map(a => ({ id: a.id, status: 'failed', code: 'BODY_UNAVAILABLE' }));
   const h = await setup(job);
   h.plugin.createHttp = () => ({ get: async url => { h.requests.push(url); return { body: '<html>无法读取</html>' }; } });
-  await h.plugin.saveSelected({ retryFailed: true });
+  await h.plugin.saveSelected({ retryFailed: true, limit: 30 });
   assert.equal(h.requests.length, 30);
   const reopened = await setup(job, [...h.files]);
   await reopened.plugin.saveSelected({ retryFailed: true });

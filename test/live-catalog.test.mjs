@@ -88,7 +88,7 @@ test('save while fetching stops pagination and saves exactly the IDs selected at
   const h = await setup(); const task = h.plugin.fetchCatalog();
   await h.gates[0].entered.promise; await select(h, articles[1].id);
   assert.match(h.view.saveButton.textContent, /停止拉取并保存所选/);
-  await h.view.saveButton.onclick(); assert.equal(h.plugin.stopping, true);
+  await h.view.saveButton.onclick(); await h.view.preview.confirm.onclick(); assert.equal(h.plugin.stopping, true);
   assert.equal(h.view.rowControls[0].checkbox.disabled, true);
   h.plugin.selected.add(articles[2].id); // A later mutation cannot expand the queued request.
   h.gates[0].response.resolve(page(10, articles.slice(2))); await task;
@@ -101,7 +101,7 @@ test('save while fetching stops pagination and saves exactly the IDs selected at
 test('explicit stop, unload or a rate-limit response cancels the queued save', { timeout: 5000 }, async () => {
   for (const reason of ['stop', 'unload', 'rate']) {
     const h = await setup(); const task = h.plugin.fetchCatalog();
-    await h.gates[0].entered.promise; await select(h, articles[1].id); await h.view.saveButton.onclick();
+    await h.gates[0].entered.promise; await select(h, articles[1].id); await h.view.saveButton.onclick(); await h.view.preview.confirm.onclick();
     if (reason === 'stop') h.view.stopButton.onclick();
     if (reason === 'unload') h.plugin.onunload();
     if (reason === 'rate') h.gates[0].response.reject(Object.assign(new Error('limited'), { code: 'RATE_LIMITED' }));

@@ -2,11 +2,15 @@
 // The harness denies HTTPS, supplies no credentials and uses an in-memory vault.
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
-import { enumerateHistory } from '../src/core.mjs';
+import '../test-support/offline.mjs';
+import { enumerateHistory, fingerprint } from '../src/core.mjs';
+import { verifiedHistory } from '../src/verified-history.mjs';
 import { imageKey } from '../src/retry-images.mjs';
-import { setup, jobFor, page, body, base, manifest, notePath, noteText } from '../test-support/archive-fixtures.mjs';
+import { archiveIndex } from '../src/archive-index.mjs';
+import { setup, jobFor, page, body, base, index, manifest, notePath, noteText } from '../test-support/archive-fixtures.mjs';
 
-const count = 50_000;
+const count = Number(process.argv[2] ?? 50_000);
+assert.ok([50_000, 100_000].includes(count), 'Expected a 50k or 100k benchmark');
 const now = () => performance.now();
 const ms = start => +(now() - start).toFixed(2);
 const log = result => console.log(JSON.stringify(result));
@@ -17,14 +21,18 @@ const summarize = samples => {
 };
 
 function track(plugin) {
-  const write = plugin.writeText.bind(plugin);
+  const { vault } = plugin.app;
   const result = { calls: 0, bytes: 0, ledgers: 0, indexes: 0 };
-  plugin.writeText = async (path, content) => {
-    result.calls++; result.bytes += Buffer.byteLength(content);
-    if (path === manifest) result.ledgers++;
-    if (path.endsWith('.md')) result.indexes++;
-    return write(path, content);
-  };
+  for (const method of ['create', 'modify']) {
+    const original = vault[method];
+    vault[method] = async (file, content) => {
+      const path = file.path ?? file;
+      result.calls++; result.bytes += Buffer.byteLength(content);
+      if (path === manifest) result.ledgers++;
+      if (path.endsWith('索引.md')) result.indexes++;
+      return original.call(vault, file, content);
+    };
+  }
   return result;
 }
 
@@ -51,7 +59,7 @@ async function interact(size) {
   }
   const clicksMs = ms(click);
   assert.equal(p.selected.size, 10);
-  assert.ok(writes.bytes < Buffer.byteLength(h.files.get(manifest)));
+  assert.ok(writes.bytes < 10 * 1024);
   assert.equal(writes.ledgers, 0);
   assert.ok(rowVisits < 300);
   log({ phase: 'panel', count: size, restoreMs, openMs, rows, elements, clicks: 10, clicksMs,
@@ -95,21 +103,57 @@ async function interact(size) {
   assert.equal(h.requests.length + h.images.length, 0);
   log({ phase: 'interaction', count, scrollMs: summarize(samples), selectedMs, coldQueryMs,
     combinedFiltersMs: summarize(filters), selectAllMs, network: h.networkAttempts });
-  // Exercise the unmodified production batch loop on a 50k selection. Only
+  // Exercise the unmodified production batch loop on a full selection. Only
   // mocked HTML is returned and an actual HTTPS call is a test failure.
   const batchWrites = track(p);
+  const planning = now();
+  view.saveButton.onclick();
+  const previewMs = ms(planning);
+  assert.equal(view.preview.plan.batch.length, 10);
+  assert.equal(view.preview.plan.remaining, count - 10);
+  assert.equal(h.requests.length, 0);
+  const saving = now();
+  await view.preview.confirm.onclick();
+  const firstBatchMs = ms(saving);
+  assert.equal(h.requests.length, 10);
+  assert.equal(batchWrites.ledgers + batchWrites.indexes, 0);
+  assert.equal(p.selected.size, count - 10);
+  const reopened = await setup(job, [...h.files], { open: false });
+  assert.equal(reopened.plugin.selected.size, count - 10);
+  assert.equal(reopened.plugin.savedIds.size, 10);
+  assert.equal(reopened.networkAttempts + h.networkAttempts, 0);
+  log({ phase: 'manualBatch', count, previewMs, firstBatchMs, mockBodies: h.requests.length,
+    remainingAfterRestart: reopened.plugin.selected.size, writes: batchWrites, network: h.networkAttempts });
+}
+
+async function changedOnly() {
+  const job = jobFor(count);
+  const initialIndex = archiveIndex(job);
+  const h = await setup(job, [[index, initialIndex]]);
+  const p = h.plugin;
+  p.readHistory = async (_, __, onPage) => enumerateHistory({
+    firstPage: page(0, job.articles.slice(0, 10)), onPage,
+  });
+  const ledger = h.files.get(manifest);
+  const check = track(p);
+  const start = now();
+  await p.checkUpdates();
+  const emptyCheckMs = ms(start), emptyCheckBytes = check.bytes;
+  assert.equal(p.catalog.job.lastIncrement.ids.length, 0);
+  p.selected.add(job.articles[0].id);
+  await p.selectionChanged();
+  const one = track(p);
   const saving = now();
   await p.saveSelected();
-  const firstBatchMs = ms(saving);
-  assert.equal(h.requests.length, 30);
-  assert.equal(p.catalog.job.error.code, 'BATCH_LIMIT');
-  assert.equal(p.selected.size, count - 30);
-  const reopened = await setup(job, [...h.files], { open: false });
-  assert.equal(reopened.plugin.selected.size, count - 30);
-  assert.equal(reopened.plugin.savedIds.size, 30);
-  assert.equal(reopened.networkAttempts + h.networkAttempts, 0);
-  log({ phase: 'manualBatch', count, firstBatchMs, mockBodies: h.requests.length,
-    remainingAfterRestart: reopened.plugin.selected.size, writes: batchWrites, network: h.networkAttempts });
+  const saveOneMs = ms(saving);
+  assert.equal(h.files.get(index), initialIndex);
+  assert.equal(h.files.get(manifest), ledger);
+  assert.equal(p.savedIds.size, 1);
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.networkAttempts, 0);
+  assert.ok(emptyCheckBytes < 1024 && one.bytes < 10 * 1024);
+  log({ phase: 'changedOnly', count, emptyCheckMs, emptyCheckBytes, saveOneMs, saveOneBytes: one.bytes,
+    fullLedgerWrites: check.ledgers, indexWrites: check.indexes, network: h.networkAttempts });
 }
 
 async function pagination(size) {
@@ -137,33 +181,51 @@ async function pagination(size) {
 
 async function resumeLastBatch() {
   const job = jobFor(count);
-  const offset = count - 200, last = job.articles.splice(offset);
+  const offset = count - 180;
+  const all = job.articles.slice(), last = job.articles.splice(offset);
   job.selection.ids = [job.articles[23].id, job.articles.at(-1).id];
   job.pendingSelectionIds = [last[0].id];
   job.endpointExhausted = false;
   job.pages = Array.from({ length: offset / 10 }, (_, i) => ({
-    offset: i * 10, nextOffset: i * 10 + 10, messageCount: 10, articleCount: 10, unresolved: 0,
+    offset: i * 10, nextOffset: i * 10 + 10, messageCount: 10, articleCount: 10, unresolved: 0, canContinue: true,
+    signature: fingerprint(all.slice(i * 10, i * 10 + 10).map(a => a.id).join('\n')),
   }));
   const h = await setup(job);
   const writes = track(h.plugin), offsets = [];
+  let tenLiveMs, tenLiveBytes;
   const localPage = position => {
     offsets.push(position);
-    return page(position, last.slice(position - offset, position - offset + 10), position + 10 === count);
+    return page(position, all.slice(position, position + 10), position + 10 === count);
   };
-  h.plugin.readHistory = async (_, __, onPage, resume) => enumerateHistory({
-    firstPage: localPage(resume.nextOffset), initialArticles: resume.articles, initialPages: resume.pages,
-    fetchPage: localPage, maxPages: 20, onPage,
+  const readPage = async offsetToRead => {
+    if (offsetToRead === offset + 10) {
+      const before = writes.bytes;
+      const start = now();
+      for (let i = 0; i < 10; i++) {
+        h.plugin.selected.add(all[i].id);
+        await h.plugin.selectionChanged();
+      }
+      tenLiveMs = ms(start);
+      tenLiveBytes = writes.bytes - before;
+    }
+    return localPage(offsetToRead);
+  };
+  h.plugin.readHistory = async (_, __, onPage, resume) => verifiedHistory({
+    firstPage: localPage(0), resume,
+    fetchPage: readPage, maxPages: 20, onPage,
   });
   const start = now();
   await h.plugin.fetchCatalog();
   const totalMs = ms(start);
   assert.equal(h.plugin.catalog.job.endpointExhausted, true);
   assert.equal(h.view.visibleArticles().length, count);
-  assert.equal(h.plugin.selected.size, 3);
+  assert.equal(h.plugin.selected.size, 13);
+  assert.ok(tenLiveBytes > 0 && tenLiveBytes < 10 * 1024);
+  assert.equal(JSON.parse(h.files.get(manifest)).selection.ids.length, 13);
   assert.equal(h.plugin.catalog.pendingSelection.size, 0);
-  assert.deepEqual(offsets, Array.from({ length: 20 }, (_, i) => offset + i * 10));
+  assert.deepEqual(offsets, [0, offset - 10, ...Array.from({ length: 18 }, (_, i) => offset + i * 10)]);
   assert.equal(h.networkAttempts, 0);
-  log({ phase: 'resume', prior: offset, count, pages: offsets.length, totalMs, writes, network: h.networkAttempts });
+  log({ phase: 'resume', prior: offset, count, pages: offsets.length, totalMs, tenLiveMs, tenLiveBytes, writes, network: h.networkAttempts });
 }
 
 async function convertAndInspect() {
@@ -178,7 +240,7 @@ async function convertAndInspect() {
   // Supply the HTML directly. This isolates conversion, deduplication and note
   // creation. No network latency, ledger scheduling or disk I/O is measured.
   for (const [i, article] of job.articles.entries()) {
-    if (i % 30 === 0) batch = p.newBatch();
+    if (i % 10 === 0) batch = p.newBatch();
     const img = '<img data-src="' + url + '">';
     const html = body('<p>第 ' + (i + 1) + ' 篇本地合成的测试文章，包含两个相同的图片引用。</p>' + img + img);
     const result = await p.saveArticleFile({ base, account: job.account, article, images, downloadImages: true,
@@ -196,7 +258,7 @@ async function convertAndInspect() {
   log({ phase: 'htmlToNotes', count, totalMs: ms(start), embeds: count * 2, mockImages: h.images.length,
     network: h.networkAttempts });
   // Remove one shared attachment, add a duplicate and rename a file in the
-  // in-memory vault. A single missing file should affect all 50,000 notes.
+  // in-memory vault. A single missing file should affect all notes.
   h.files.delete(imagePath);
   h.files.set(base + '/副本.md', noteText(job.articles[0]));
   const oldPath = notePath(job.articles[1]);
@@ -229,11 +291,30 @@ async function convertAndInspect() {
   assert.equal(h.networkAttempts, 0);
   assert.equal(h.writes.length - before, writes.calls);
   log({ phase: 'reuse', count, reuseMs, writes, network: h.networkAttempts });
+  const cached = new Map([...p.catalog.resultsById.values()].map(r => [base + '/' + r.file, { frontmatter: { article_id: r.id } }]));
+  for (const warm of [false, true]) {
+    if (warm) h.app.metadataCache = { getFileCache: file => cached.get(file.path) };
+    p.clearCatalog();
+    // Measure each restart with the previous view released. Otherwise a GC
+    // cycle for the preceding 100k-note fixture can land in just one sample.
+    globalThis.gc?.();
+    reads = 0;
+    const beforeRestore = h.writes.length;
+    const loading = now();
+    await p.restoreCatalog();
+    const elapsedMs = ms(loading);
+    assert.equal(p.savedIds.size, count);
+    assert.equal(p.selected.size, 0);
+    assert.equal(h.writes.length, beforeRestore);
+    assert.equal(reads, warm ? 2 : count + 2);
+    assert.equal(h.networkAttempts, 0);
+    log({ phase: warm ? 'restoreWithCache' : 'restoreWithoutCache', count, elapsedMs, reads, network: h.networkAttempts });
+  }
 }
 
 log({ node: process.version, platform: process.platform, arch: process.arch, count, network: 'disabled' });
 for (const phase of [() => interact(12000), () => interact(count), () => pagination(1000),
-  () => pagination(2000), () => pagination(count), resumeLastBatch, convertAndInspect]) {
+  () => pagination(2000), () => pagination(count), changedOnly, resumeLastBatch, convertAndInspect]) {
   globalThis.gc?.();
   await phase();
 }

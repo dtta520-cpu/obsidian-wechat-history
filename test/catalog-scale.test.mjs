@@ -114,7 +114,12 @@ test('12k: ten serial choices use a small companion file, including bulk selecti
   const stale = all.files.get(selection);
   await all.plugin.saveSelected();
   assert.equal(all.requests.length, 1);
-  const newer = JSON.parse(all.files.get(manifest));
+  const afterProgress = await setup(job, [...all.files]);
+  assert.equal(afterProgress.plugin.selected.size, 0, 'Committed progress supersedes the old selection');
+  assert.ok(afterProgress.plugin.catalog.job.indexPending);
+  await afterProgress.plugin.rebuildIndex();
+  const newer = JSON.parse(afterProgress.files.get(manifest));
+  assert.ok(newer.revision);
   newer.selection.ids = [job.articles[3].id];
   const afterSave = await setup(newer, [[selection, stale]]);
   assert.deepEqual([...afterSave.plugin.selected], [job.articles[3].id]);
