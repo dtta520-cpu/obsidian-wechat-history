@@ -160,7 +160,7 @@ test('after a refresh, restore only matching unsaved IDs as each page arrives', 
   assert.deepEqual(job.selection.ids, [second.id]);
 });
 
-test('pending IDs survive a partial refresh and restart, and Clear all discards them', async () => {
+test('the last complete catalog and selections stay visible while a staged refresh awaits continuation', async () => {
   for (const clear of [false, true]) {
     const h = await setup({ ids: [second.id] });
     h.plugin.readHistory = async (_account, _http, onPage) => {
@@ -170,8 +170,12 @@ test('pending IDs survive a partial refresh and restart, and Clear all discards 
     await h.plugin.fetchCatalog();
     const reopened = await pluginHarness({ settings: h.settings, initialFiles: h.files });
     const { plugin } = reopened;
-    assert.deepEqual([...plugin.selected], []);
-    assert.deepEqual([...plugin.catalog.job.pendingSelectionIds], [second.id]);
+    assert.deepEqual([...plugin.selected], [second.id]);
+    assert.equal(plugin.catalog.job.articles.length, 2);
+    assert.equal(plugin.catalog.job.endpointExhausted, true);
+    assert.equal(plugin.catalog.canResumeRefresh, true);
+    const partial = JSON.parse(h.files.get(base + '/归档记录.刷新中.json'));
+    assert.deepEqual(partial.pendingSelectionIds, [second.id]);
     if (clear) {
       await plugin.open();
       await reopened.leaves[0].view.clearSelection.onclick();
@@ -207,12 +211,18 @@ test('a genuine conflict skips one file, ignores article_id in prose and continu
   assert.deepEqual([...h.plugin.selected], [first.id]);
 });
 
-test('bulk save skips folder scans for exact matches and indexes renamed notes once', async () => {
+test('bulk save uses known paths and scans once if notes move after loading', async () => {
   const articles = Array.from({ length: 120 }, (_, i) => article(100 + i));
-  for (const renamed of [false, true]) {
+  for (const renamed of [false, 'before', 'after']) {
     const extra = articles.map(a => [pathFor(renamed ? { ...a, title: '旧标题' } : a),
       '---\narticle_id: ' + a.id + '\n---\n笔记']);
-    const { plugin, vault, writes } = await setup({ articles, extra });
+    const { plugin, vault, writes, files } = await setup({ articles, extra });
+    if (renamed === 'after') {
+      for (const [i, [path, text]] of extra.entries()) {
+        files.delete(path);
+        files.set(pathFor({ ...articles[i], title: '再次改名' }), text);
+      }
+    }
     const read = vault.read;
     let reads = 0, scans = 0, requests = 0;
     vault.read = async file => { reads++; return read(file); };
@@ -224,7 +234,7 @@ test('bulk save skips folder scans for exact matches and indexes renamed notes o
     assert.equal(plugin.completed, articles.length);
     assert.equal(requests, 0);
     assert.equal(reads, articles.length);
-    assert.equal(scans, renamed ? 1 : 0);
+    assert.equal(scans, renamed === 'after' ? 1 : 0);
     assert.equal(writes.filter(path => path === manifest).length, 2);
   }
 });
@@ -232,6 +242,9 @@ test('bulk save skips folder scans for exact matches and indexes renamed notes o
 test('new notes checkpoint in batches, recover after a crash, and flush on a network error', async () => {
   const articles = Array.from({ length: 125 }, (_, i) => article(100 + i));
   const h = await setup({ articles, ids: articles.map(a => a.id) });
+  // This crash simulation needs a 50-note checkpoint followed by request 61.
+  // Use a larger simulated batch here only. The production cap is tested separately.
+  h.plugin.newBatch = () => ({ articles: 125 });
   let snapshot, calls = 0;
   h.plugin.createHttp = () => ({ get: async url => {
     calls++;
@@ -247,6 +260,7 @@ test('new notes checkpoint in batches, recover after a crash, and flush on a net
   assert.equal(h.writes.filter(path => path === manifest).length, 3);
   assert.equal(JSON.parse(snapshot.get(manifest)).results.length, 50);
   const restored = await pluginHarness({ settings: h.settings, initialFiles: snapshot });
+  restored.plugin.newBatch = () => ({ articles: 125 });
   assert.equal(restored.plugin.savedIds.size, 57);
   assert.deepEqual([...restored.plugin.selected], articles.slice(57).map(a => a.id));
   const remaining = [];

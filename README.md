@@ -6,16 +6,17 @@
 
 把微信公众号文章保存到 **Windows / macOS 桌面版 Obsidian**：可以粘贴链接直接保存单篇，也可以在拉取公众号历史目录或合集目录时勾选，随时停止并保存所选。文章生成 Markdown 笔记，图片可下载到本地。
 
-当前版本：**0.6.0**。插件独立运行，不需要 AI、wechatDownload、微信读书、MCP 服务，也不需要额外安装 Python、Node.js 或 Docker。
+当前版本为 **0.7.0**。插件独立运行，不需要 AI、wechatDownload、微信读书、MCP 服务，也不需要额外安装 Python、Node.js 或 Docker。
 
 ### 主要功能
 
 - **单篇直接保存**：粘贴文章链接即可保存，无需先获取目录，不扫描本机微信缓存。
 - **公众号历史目录**：从任意一篇文章识别公众号，先尝试已有微信连接，连接不可用时再引导打开主页，分页取得当前可访问的历史目录。
 - **单个合集目录**：支持微信原生合集 / 专辑链接，保留合集顺序，并在接口提供总数时核对篇数。
-- **边拉取边选择**：每页到达后立即显示，新文章默认不勾选；支持按标题和日期筛选、全选当前结果和勾选未保存文章。
+- **大目录浏览** 只渲染屏幕附近的文章。可按标题、日期、归档状态和新增范围筛选，在不同页之间保留勾选。
+- **检查归档** 离线检查笔记、来源、重复项和本地附件。可单独重建索引或手动补图。
 - **日常更新** 可切换本地任务、检查新增、重试失败文章和图片，查看归档统计、下载速度和预计剩余时间。
-- **保留部分目录**：停止或中断后仍可勾选和保存已取得的文章；重启插件可恢复部分目录及未完成的选择。
+- **断点恢复** 首次获取中断时保留部分目录。完整刷新中断后保留原目录和索引，进度另存。
 - **正文与图片归档**：保存图文、图片短文和音频帖的文字介绍；图片可下载到笔记库，保留次序、比例和显示宽度。
 - **保留已有笔记**：同来源笔记不会被覆盖，保留使用者的修改；记录进度、不可访问文章和失败原因。
 - **本地阅读与索引**：每篇笔记保留原文链接，提供归档索引；已保存的正文、本地图片和目录可离线阅读。
@@ -74,13 +75,13 @@
 4. 直接点击 **获取文章目录**。插件先尝试已有微信连接；连接有效时直接读取目录，无需预先复制主页链接。
 5. 只有提示未连接时，才在电脑微信内找到该公众号并打开可向下翻动的历史文章页，也可尝试从文章顶部的公众号名称进入。向下翻动几屏后返回 Obsidian，插件会自动重试一次。
 6. 若仍未连接，点击 **复制备用主页链接**，把链接发到微信文件传输助手，在 **电脑微信内部** 打开，再点击 **重新检测连接**。若微信提示操作频繁，请等待后再打开主页，不要连续重试。
-7. 目录会逐页显示，拉取过程中即可搜索和勾选，无需等全部拉完。可以点击 **停止拉取并保存所选**，或等待拉取结束后点击 **保存所选文章**。目录获取本身不下载正文。
+7. 初次获取目录时可以边看边选，点击 **停止拉取并保存所选** 或在本批结束后点击 **保存所选文章**。获取目录只列出文章，不会批量下载正文。已有完整目录时，刷新中的选择要等目录核验结束后才能保存。
 
 自动重试仅属于你刚刚发起的目录请求，有效期为 10 分钟，不轮询缓存。可点击 **取消等待**；更换链接、保存文件夹或发起单篇保存也会取消等待。验证、频率限制、系统权限错误及已开始分页后的错误不会自动重试。等待连接不会覆盖已有目录或索引。
 
 本次优化不等于自动打开微信内置浏览器。首次使用或连接过期时，仍可能需要在微信内打开主页；普通公众号入口是否产生兼容缓存取决于微信版本，备用主页链接仍保留。
 
-目录支持标题搜索、**全选当前结果**、**勾选当前未保存** 和 **清空全部勾选**。搜索和后续分页不会取消之前的勾选；新到达的文章不会自动选中，保存按钮显示全部勾选数量。
+列表只渲染视口附近的行。聚焦复选框后可用方向键、Page Up / Page Down、Home / End 移动，用空格切换勾选。**全选当前结果** 作用于全部匹配项，包括屏幕之外的文章。**勾选当前未保存** 会跳过访问受限和文件冲突项。**清空全部勾选** 也会清除筛选范围外的选择。
 
 点击 **停止拉取并保存所选** 后，会在当前请求结束、保留已取得目录后开始保存；仅处理点击时选定的文章，不继续翻页。再次点击 **停止** 可取消这次等待中的保存。遇到验证、频率限制或其他拉取错误时，也会取消等待中的保存并提示原因。
 
@@ -88,16 +89,29 @@
 
 1. 在 **本地任务** 中选择公众号的历史目录、合集或单篇归档记录。**刷新列表** 只查看当前保存文件夹下各公众号的归档记录，切换时会恢复未完成的勾选。两项操作都无需联网。
 2. 已拉完的公众号历史目录可以点击 **检查新增**。插件从最新一页开始，遇到整页已知文章或末页就停止，将新条目加入原目录。中断或遇到无法核实的条目时保留原目录。若要核对较早的变动，请用 **完整刷新**。
-3. 点击 **只看新增** 可查看最近一次检查加入的文章。可同时按标题和发布时间筛选。日期按北京时间计算，包含起止当天，也可以只填一端。设定日期后会隐藏发布日期未知的条目。
+3. **只看新增** 保留历次检查及完整刷新发现、仍待归档的文章，重启或再次检查新增为零时仍可查看。仅看上一次增量检查的结果时，在状态菜单选择 **本次新增**。可组合标题、状态和日期筛选。点击统计数字也能切换状态。日期按北京时间计算，包含起止当天，也可以只填一端。设定日期后会隐藏发布日期未知的条目。
 4. 确认已勾选的总数，再点 **保存所选文章**。新增文章默认不勾选。筛选不会清除已有勾选，保存时也会处理筛选范围外已经勾选的文章。
+
+#### 分批处理与微信限制
+
+- 每次操作最多读取 **20 页目录**、请求 **30 篇新正文** 或发起 **150 次图片请求**。已有同来源笔记和可复用的附件不占下载额度。文章及目录请求串行发送，间隔至少 5 秒。图片串行请求，间隔至少 600 毫秒。
+- 达到上限会暂停，请稍后手动继续。单篇图片过多时，已落盘的附件可在下次继续保存时复用。检查新增达到上限且仍无法核实旧目录时，保留旧目录，改用分批完整刷新。
+- 收到验证页或限流信号时立即停止整批操作。按微信提示完成验证。限流后插件至少暂停 15 分钟，服务器要求更长时按其时间等待。暂停时间保存在设置中，重启后仍有效。到期也不会自动继续。
+- 这些上限用于减少请求，无法保证微信不会触发风控。日常先用 **检查新增**，大目录先筛选再勾选，避免连续发起批量任务。
+
+#### 检查归档与补图
+
+1. 点击 **检查归档**，离线读取当前公众号文件夹直属的 Markdown 笔记，用 YAML 中的 `article_id` 核对任务中的文章。可以识别去掉文件名指纹的改名笔记。请保留此属性，跨文件夹移动的笔记不会自动匹配。
+2. 选择 **完整性异常**、**笔记缺失**、**重复笔记** 或 **待补图** 查看对应文章。检查覆盖插件生成的指纹附件引用，按文件统计缺失数量，单独列出受影响的文章数。不会判定正文质量或验证每张图片的内容。
+3. 检查本身只读。**重建索引** 将检查结果写入任务记录并重新生成插件索引，保留所有笔记和附件。重复或来源冲突的文件请手动核对。缺失笔记可重新勾选保存。
+4. 如需联网补图，先开启“下载图片”，再点 **补齐图片**。缺失本地附件时会读取原文，核对公众号、文章和图片地址指纹后再下载。已有同名附件会复用。插件只更新匹配的图片引用，跳过重复、来源冲突或补图期间被编辑的笔记。
+5. 0.6.0 起会记录下载失败的图片指纹。更早版本仅针对归档生成的带宽度标记且符合微信域名限制的远程图片重试。主动关闭图片下载时保留的远程图片不会参与补图。
 
 #### 重试失败项和查看进度
 
-两个重试按钮都处理整个当前任务，不受筛选或勾选影响。要处理单篇记录，请先从 **本地任务** 选择对应的单篇归档。
+**重试失败文章** 和 **补齐图片** 作用于整个当前任务，不受筛选和勾选影响。文章重试跳过作者限制和来源冲突项。已尝试但保存失败或受限的文章会退出本批勾选，来源冲突项仍保留勾选，便于手动核对。网络中断或达到上限后，用 **保存所选文章** 继续处理剩余勾选。
 
-- **重试失败文章** 只处理已有失败记录的文章，跳过作者限制和文件来源冲突项。网络中断时，尚未尝试的文章仍可用 **保存所选文章** 继续。
-- **重试失败图片** 需要开启“下载图片”。插件核对笔记的 `article_id` 后，只替换匹配的远程图片地址。下载期间笔记被编辑时会跳过该篇。0.6.0 会记录失败图片的链接指纹，旧记录缺少指纹时根据归档生成的带宽度标记的图片格式和允许的微信图片域名匹配。主动关闭下载后保留的远程图片不参与重试。
-- 面板和索引显示当前任务内的文章状态和图片数量。图片数量来自归档记录。批量保存或补图时，平均速度按实际下载量计算，剩余时间按已处理篇数估算，可能随网速和单篇图片数量变化。
+面板和索引展示当前任务的文章状态、待补图篇数及记录的本地图片数。新版会按文件去重，旧记录可通过检查归档更新统计。平均下载速度按实际下载量计算，剩余时间按已处理篇数估算，可能随网速和单篇图片数量变化。
 
 #### 只保存某个合集的文章
 
@@ -109,10 +123,10 @@
 
 #### 中断、继续与刷新
 
-- 拉取目录时点击 **停止**，会在当前请求结束后保留已取得的目录和勾选，可直接保存所选文章；目录及索引会标注“部分目录”，不会被误认为已经拉完。保存正文不会补全目录。
-- 保存文章时点击 **停止**，保留已保存的笔记，未完成的勾选可以继续保存。
-- 每页目录和勾选都会写入本地记录。重新打开面板或重启插件，可恢复上次取得的目录（包括部分目录）和未完成的选择，无需联网。
-- 点击 **刷新文章目录** 时，未完成的公众号历史目录如有有效的分页记录，会从上次的位置继续。已完成的历史目录可用 **完整刷新** 从头核对。合集每次从头刷新。刷新尚未取得新页面就失败或停止时，保留旧目录。更换来源链接或保存文件夹后，需要重新获取目录。
+- 首次获取目录时点击 **停止**，会保留已取得的部分目录和勾选。部分目录仍可用来保存所选文章。保存正文不会补全目录。
+- 已有完整目录时，新数据会暂存在独立进度文件中。只有核验通过才替换原目录。停止、限流、验证或核验失败时可继续使用原目录和索引。
+- 已有可用断点时，点击 **继续刷新** 从上一批结束处读取，点击 **从头刷新** 重新核对。合集续读会重新核对首页和可用的总篇数，发现变化时请从头刷新。
+- 目录和处理进度分批写入，暂停、出错或完成时再次保存。重启后可离线恢复最近的进度和未完成的选择。意外退出时，最后一次写入之后的目录页可能需要重新读取。
 - 刷新同一目录时，已勾选但尚未保存的文章会随分页按文章标识恢复。面板中的“等待目录匹配”指尚未重新出现的旧勾选。点击 **清空全部勾选** 也会取消这些待匹配项。
 - 批量保存前先记录所选范围，再分批更新进度。停止、出错或完成时保存最新进度。意外退出后，插件会核对笔记中的 `article_id`，跳过已经保存的文章。
 - 已有同来源笔记及使用者修改会保留。文件来源冲突时，插件保留原文件并继续处理下一篇。“保存所选文章”只下载勾选的文章。
@@ -126,11 +140,13 @@
 └─ 公众号名称/
    ├─ 公众号归档索引.md
    ├─ 归档记录.json
+   ├─ 归档记录.勾选.json（大目录按需生成）
+   ├─ 归档记录.刷新中.json（临时进度）
    ├─ 日期 文章标题 [文章标识].md
    └─ 附件/
 ```
 
-合集的索引和进度也保存在对应公众号的文件夹内。已下载的图片支持离线阅读；下载失败而保留的远程图片仍需要网络。
+达到 500 篇的目录会用独立的小文件记录勾选变更，刷新进度单独保存。请保留同一任务下的记录文件。合集和单篇记录各有对应的文件名。已下载的图片支持离线阅读；下载失败而保留的远程图片仍需要网络。
 
 ### 常见问题与限制
 
@@ -144,13 +160,13 @@
 | 排版与原网页不同 | Markdown 以阅读为主，改善空白、强调、表格及图片布局，但不完全复刻微信模板的背景、字体和定位效果。 |
 | 音频或视频没有下载 | 保留原文入口和可提取的文字介绍，不下载音视频本体，也不生成转写。 |
 
-已验证实际目录及正文下载、图片引用、部分排版样例和模拟 Obsidian API 加载。尚未完成真实 Obsidian 界面的全面自动化验收，也未覆盖所有公众号样式。微信网页接口及缓存格式可能变化。
+0.7.0 使用合成数据进行 5 万篇离线测试及模拟 Obsidian 面板验证，未对真实微信账号执行批量测试。此前版本的实机记录见 Mac 安装说明。尚未完成真实 Obsidian 界面的全面自动化验收，也未覆盖所有公众号样式。微信网页接口及缓存格式可能变化。
 
 ### 隐私、账号与网络
 
 **账号与费用。** 获取整个公众号的历史目录需要本人已登录的电脑微信；公开单篇及合集通常不需要。插件不要求单独注册账号、API 密钥、订阅或付费服务。
 
-**网络请求。** 只在使用者主动识别公众号、获取目录或保存文章时联网，使用 HTTPS：
+**网络请求。** 识别公众号、获取目录、检查新增、保存文章和主动补图会通过 HTTPS 访问下列域名。
 
 - `mp.weixin.qq.com`：文章、账号信息、公众号历史目录及合集目录。
 - `qpic.cn`、`qlogo.cn`、`res.wx.qq.com` 及其子域名：文章图片。
@@ -176,7 +192,7 @@ Mac 微信 4.x 的实验适配仅检查：
 
 Mac 读取 Chromium Simple Cache v5 的 URL key，不扫描响应正文；不兼容的格式和权限不足会提示并停止。
 
-插件不会修改上述目录；跳过聊天数据库、登录数据库、独立 Cookie 数据库和聊天附件目录。会话参数只在内存中使用，不写入设置、笔记或进度文件。粘贴链接在保存设置前会去除会话及追踪参数，旧配置在启动时也会清理。新归档的正文和表格中的微信文章超链接也会清理这些参数。普通保存会保留已有笔记。主动点击“重试失败图片”时，插件会在符合条件的笔记中把远程图片地址替换为本地路径。
+插件不会修改上述目录；跳过聊天数据库、登录数据库、独立 Cookie 数据库和聊天附件目录。会话参数只在内存中使用，不写入设置、笔记或进度文件。粘贴链接在保存设置前会去除会话及追踪参数，旧配置在启动时也会清理。新归档的正文和表格中的微信文章超链接也会清理这些参数。普通保存会保留已有笔记。主动点击“补齐图片”时，插件会下载匹配的附件，并在必要时修正对应的图片引用。
 
 **本地保存与同步。** 文章、图片、公共来源链接、索引和进度通过 Obsidian 接口写入所选的笔记库文件夹，插件设置通过 Obsidian 配置接口保存。若笔记库启用了同步，这些文件也会按原有设置同步。
 
@@ -195,9 +211,11 @@ npm ci
 npm run check
 ```
 
+另可运行 `npm run benchmark`，用本地生成的 5 万篇文章测试列表、筛选、勾选写入、模拟分页、正文转换、图片复用和完整性检查。耗时基于内存笔记库，不含真实网络和磁盘延迟。
+
 构建产物位于 `dist/wechat-history-archive/`；运行所需第三方库已打包到 `main.js`，最终用户不需要开发环境。测试使用虚构会话和本地样例，不连接实际微信账号。构建会将 CSS 解析依赖中的动态错误类型查找替换为静态映射，保留依赖许可，并在上游代码变化时停止构建。
 
-发布标签必须与 `manifest.json` 的版本完全一致，例如 `0.6.0`，不加 `v` 前缀。社区安装要求 Release 单独附上 `main.js`、`manifest.json` 和 `styles.css`。
+发布标签必须与 `manifest.json` 的版本完全一致，例如 `0.7.0`，不加 `v` 前缀。社区安装要求 Release 单独附上 `main.js`、`manifest.json` 和 `styles.css`。
 
 采用 [MIT 许可证](LICENSE)。项目及第三方许可全文包含在 `main.js` 的注释中；手动安装包还附带 `LICENSE` 和 `THIRD-PARTY-NOTICES.txt`。更新记录见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -209,7 +227,7 @@ npm run check
 
 Save individual or selected WeChat Official Account (微信公众号) articles as Markdown notes with local images in **Obsidian on Windows or macOS**. Save one article directly, or fetch an account's currently accessible history or a native WeChat album and choose which articles to save.
 
-Version: **0.6.0**. The plugin runs inside Obsidian. End users do not need Python, Node.js, Docker, AI, an MCP server, wechatDownload, or WeChat Read.
+Version **0.7.0**. The plugin runs inside Obsidian. End users do not need Python, Node.js, Docker, AI, an MCP server, wechatDownload, or WeChat Read.
 
 ### Features
 
@@ -217,7 +235,8 @@ Version: **0.6.0**. The plugin runs inside Obsidian. End users do not need Pytho
 - Fetch available account history or one native album, with pagination and completeness checks.
 - Choose articles while pages arrive. New entries remain unchecked and earlier selections are retained.
 - Keep partial catalogs and unfinished selections after stopping, errors, or restarting the plugin.
-- Switch local tasks, check for recent articles and filter by title or publication date.
+- Switch local tasks and browse a virtual list filtered by title, publication date, status and pending additions.
+- Check note identities, duplicates and missing image files offline. Rebuild the index or repair images on demand.
 - Retry failed saves or images and track progress, speed and estimated time remaining.
 - Save text and local images, preserving image order, proportions, and display widths.
 - Improve Markdown spacing, emphasis, tables, and decorative image sizing.
@@ -273,25 +292,37 @@ The automatic retry expires after 10 minutes and never polls caches. **取消等
 
 This does not automatically open WeChat's internal browser. A first visit or expired context may still require opening the homepage in WeChat. Whether normal account navigation produces compatible cache data depends on the WeChat version; the backup link remains available.
 
-Use title search, **全选当前结果** (select visible results), **勾选当前未保存** (select visible unsaved articles), or **清空全部勾选** (clear selections). Filtering and later pages retain earlier selections. New entries remain unchecked.
+The virtual list renders the rows near the viewport. Focus a checkbox to move with the arrow keys, Home, End, Page Up and Page Down. Space toggles the selection. **全选当前结果** selects every match including off-screen entries. **勾选当前未保存** selects unsaved matches except restricted or conflicting entries. **清空全部勾选** clears the entire selection. Filtering retains checked entries and new articles start unchecked.
 
 #### Return to a task and check for updates
 
 Use **本地任务** to switch between account histories, albums and single-article records. **刷新列表** scans the account folders directly under the configured output folder. Both actions work offline.
 
-After a history reaches the last page, use **检查新增** to check the latest pages. The check stops at a page of known articles or the end of the list. It keeps the old catalog if interrupted or unable to verify entries. Use **只看新增** to see entries added by the latest check. **完整刷新** starts from the beginning to check for older changes. Albums still use a full refresh.
+After a history reaches the last page, use **检查新增** to check the latest pages. The check stops at a page of known articles or the end of the list. It keeps the old catalog if interrupted or unable to verify entries. Use **只看新增** to keep unsaved additions visible across checks, full refreshes and restarts. Choose **本次新增** in the status menu for just the latest incremental check. Use **完整刷新** to check for older changes.
 
-Combine title search and the latest additions with either or both date limits. Dates include both endpoints in Beijing time (UTC+8). Entries without a date are excluded when a date limit is set. Saving includes all checked articles, even those hidden by a filter.
+Combine title, status, pending additions and either or both date limits. Click a counter to filter by status. Dates include both endpoints in Beijing time (UTC+8). Entries without a date are excluded when a date limit is set. Saving includes all checked articles, even those hidden by a filter.
+
+#### Batches and WeChat limits
+
+Each manual action reads at most **20 directory pages**, requests **30 new article bodies** or makes **150 image requests**. Requests run in sequence with at least five seconds between page or article requests and 600 ms between image requests. Existing notes and reusable image files do not consume download quotas. Resume manually after a pause. If a recent check reaches the page cap before confirming the overlap, use a full refresh in batches.
+
+Verification or a rate limit stops the whole batch. Complete any verification in WeChat. For rate limits the plugin saves a pause of at least 15 minutes across restarts and respects longer server retry times. It waits for manual input even after the pause ends. These safeguards reduce requests. WeChat can still apply its own restrictions.
+
+#### Check archive integrity
+
+**检查归档** reads Markdown notes directly in the account folder, checks the YAML `article_id` and verifies local image references using the plugin's filename format. It identifies renamed notes even without the original filename suffix. Keep the YAML ID and the note in the same account folder. The check reports missing notes, duplicates, source conflicts, unreadable files and missing attachments. The scan verifies file presence. It does not assess image content or article quality.
+
+Use the status filter to review issues. Checking is offline and read-only. **重建索引** writes the task record and plugin-generated index, keeping all notes and attachments. Review duplicate notes and conflicts manually. Missing notes can be selected and saved again.
 
 #### Retry and track progress
 
-The retry buttons apply to the entire active task regardless of filters or selections. **重试失败文章** retries recorded failures, skipping restricted articles and file conflicts. **重试失败图片** requires image downloads to be enabled. It checks the note's article ID, then replaces matching remote image destinations. A concurrent edit causes the note to be skipped. For older records without per-image identifiers, it uses the archive's sized Markdown image format and allowed image hosts. Intentional remote-only saves are excluded.
+The retry buttons apply to the entire active task regardless of filters or selections. **重试失败文章** retries recorded failures, skipping restricted articles and file conflicts. A completed failure or restricted response clears that selection. File conflicts and unfinished work stay checked. With image downloads enabled, **补齐图片** can fetch the source article to match a missing attachment by its URL fingerprint. It verifies the article ID, reuses available images and only changes matching image destinations. Duplicate notes and concurrent edits cause a skip. For older records without per-image identifiers, recovery uses the archive's sized Markdown image format and allowed hosts. Intentional remote-only saves are excluded.
 
-The panel and index show counts for this task. Image counts come from progress records. Batch saves and image retries show average downloads per minute and estimate the remaining time from processed notes, including skipped notes. Network conditions and image sizes can change the estimate.
+The panel and index show counts for this task. Image counts use the distinct filenames recorded for a task. Run the offline check to refresh older counts. Batch saves and image retries show average downloads per minute and estimate the remaining time from processed notes, including skipped notes. Network conditions and image sizes can change the estimate.
 
-**停止拉取并保存所选** stops pagination after the current request, retains its entries, then saves only the articles selected at the click. Pressing **停止** again cancels the queued save. Verification, rate limits, or other fetch errors also cancel it and report the problem.
+During initial discovery **停止拉取并保存所选** stops pagination after the current request, retains its entries and saves only the articles selected at the click. Press **停止** again to cancel the queued save. Verification, rate limits or other fetch errors also cancel it.
 
-Click **停止** (stop) to stop after the current request and retain fetched entries, selections, and saved notes. Partial catalogs remain selectable and are explicitly labeled incomplete in the panel and index, even after selected article bodies are saved. Each page and selection change is recorded locally; reopening the panel or restarting the plugin restores the latest catalog and unfinished selections without a network request. **刷新文章目录** (refresh directory) resumes an unfinished account history when a valid page position was saved. Completed directories and albums refresh from the beginning. If a refresh stops or fails before receiving a new page, the previous catalog is preserved.
+A first scan keeps partial results available after a stop. A full refresh stages new data separately until the result is verified. Existing directories and indexes stay available if that refresh stops or fails. New selections made during a staged refresh can be saved once the refresh completes. Use **继续刷新** to resume from a valid checkpoint or **从头刷新** to start over. Album continuation rechecks the first entry and reported count when available. Directory progress is written in batches and on pause, error or completion. After a crash the last few pages may need to be read again.
 
 Unfinished selections are restored by article ID as pages arrive. **清空全部勾选** also clears selections still waiting for a matching page. Bulk saves record the selection before downloading, batch progress writes, and flush on stop, error, or completion. After an unexpected exit, the plugin checks the `article_id` in each note to avoid downloading it again. If a file belongs to a different article, the plugin keeps the file and moves to the next article.
 
@@ -303,7 +334,7 @@ Pagination preserves album order and checks the reported count when available. I
 
 #### Storage and settings
 
-The default vault-relative folder is `公众号归档`. Each account has a subfolder containing its index, progress JSON, notes, and an `附件` image folder. Settings let you change the output folder or disable image downloads. Changing the source or folder requires fetching a new directory.
+The default vault-relative folder is `公众号归档`. Each account has a subfolder containing its index, progress JSON, notes, and an `附件` image folder. Catalogs with at least 500 articles use a companion `.勾选.json` file for selection changes. A `.刷新中.json` file holds a staged refresh. Keep these with the task record. Settings let you change the output folder or disable image downloads. Changing the source or folder requires fetching a new directory.
 
 ### Privacy, network, and filesystem disclosures
 
@@ -313,7 +344,7 @@ Full-account history requires the user's own logged-in desktop WeChat client. Pu
 
 #### Network requests
 
-Requests occur only after the user asks to identify an account, fetch a directory, or save individual or selected articles. The plugin uses HTTPS to contact:
+Identifying accounts, fetching directories, checking updates, saving articles and repairing images use HTTPS connections to the following hosts.
 
 - `mp.weixin.qq.com` for article pages, account information, history, and album directories.
 - `qpic.cn`, `qlogo.cn`, `res.wx.qq.com`, and their subdomains for article images.
@@ -343,7 +374,7 @@ On Mac, only Chromium Simple Cache v5 URL keys are read, not response bodies. Un
 
 This reuses the session of an account page the user has already opened. The plugin does not modify these directories. It skips chat databases, login databases, standalone cookie databases, and chat attachment folders. Single-article saving and public-album discovery do not scan these caches.
 
-Session values remain in memory and are not written to settings, notes, or progress records. Pasted URLs are stripped of session and tracking parameters before saving. Old settings are cleaned on load. WeChat article hyperlinks in newly saved text and tables are cleaned as well. Existing notes are preserved unless you explicitly retry images, which can replace remote image destinations with local links. Articles, images, public links, and progress are written inside the selected vault folder through Obsidian APIs. Vault sync services synchronize those files according to the user's existing configuration.
+Session values remain in memory and are not written to settings, notes, or progress records. Pasted URLs are stripped of session and tracking parameters before saving. Old settings are cleaned on load. WeChat article hyperlinks in newly saved text and tables are cleaned as well. Existing notes are preserved unless you explicitly retry images, which can update matching image destinations. Articles, images, public links, and progress are written inside the selected vault folder through Obsidian APIs. Vault sync services synchronize those files according to the user's existing configuration.
 
 #### Connection retry
 
@@ -365,7 +396,7 @@ The bundled CSS parser resolves error constructors through a static lookup. The 
 - Audio, video, and embedded media retain an original-page link; media downloads and transcription are not supported.
 - Markdown focuses on readability and does not reproduce every WeChat background, font, or layout.
 
-Validation includes actual directory and article downloads, image-reference checks, formatting comparisons, and automated tests with a simulated Obsidian API. Full automation against the real Obsidian interface and all account styles has not been completed. This is an independent project, not an official WeChat or Obsidian product.
+Version 0.7.0 uses synthetic offline data for large-scale testing and a simulated Obsidian API. Earlier versions have separate live test records. Full automation against the real Obsidian interface and all account styles has not been completed. This is an independent project, not an official WeChat or Obsidian product.
 
 ### Development
 
@@ -376,9 +407,11 @@ npm ci
 npm run check
 ```
 
-Build output: `dist/wechat-history-archive/`. Runtime libraries are bundled into `main.js`; users need no development runtime. Tests use synthetic sessions and local fixtures, not real WeChat accounts.
+Run `npm run benchmark` to exercise a 50,000-article directory, list interactions, simulated pagination, conversion, attachment reuse and integrity checks. This uses an in-memory vault and synthetic HTML. Timings exclude real network and disk latency.
 
-Release tags must exactly match `manifest.json`, such as `0.6.0`, without a `v` prefix. Attach `main.js`, `manifest.json`, and `styles.css` individually for community installation. The ZIP is also supplied for manual installation.
+The build writes `dist/wechat-history-archive/` with runtime libraries bundled into `main.js`.
+
+Release tags must exactly match `manifest.json`, such as `0.7.0`, without a `v` prefix. Attach `main.js`, `manifest.json`, and `styles.css` individually for community installation. The ZIP is also supplied for manual installation.
 
 ### License and support
 

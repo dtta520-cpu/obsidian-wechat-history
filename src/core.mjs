@@ -62,11 +62,59 @@ function textOnly(html) {
   return entities(String(html).replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
-export function parseArticle(html, source) {
-  const url = wechatUrl(source);
+export function checkResponseStatus(response) {
+  const retry = response.headers?.get?.('retry-after');
+  if (response.status === 429 || (response.status === 503 && retry)) {
+    const until = /^\d+$/.test(retry || '') ? Date.now() + Number(retry) * 1000 : Date.parse(retry);
+    throw new ProbeError('RATE_LIMITED', '微信暂时限制了请求。', {
+      status: response.status, until: Number.isFinite(until) ? until : 0,
+    });
+  }
+  if ([401, 403].includes(response.status)) throw new ProbeError('VERIFICATION_REQUIRED', '微信拒绝了本次请求，请在微信内确认访问权限。');
+  if (response.status >= 500) throw new ProbeError('SERVICE_UNAVAILABLE', '微信服务暂不可用，已停止本批操作。请稍后手动继续。');
+}
+
+export function checkRedirect(target) {
+  if (/(?:^|\/)(?:wappoc_appmsgcaptcha|appmsgcaptcha|verify(?:code)?|captcha|secitptpage)(?:\/|\.|$)/i.test(target.pathname)) {
+    throw new ProbeError('VERIFICATION_REQUIRED', '微信要求完成验证，请先在微信中确认。');
+  }
+}
+
+// Read error fields only. Article titles and excerpts can mention limits, too.
+export function checkWechatReply(payload) {
+  const parts = [payload, payload?.base_resp].filter(Boolean);
+  if (parts.some(p => [p.ret, p.errcode].some(code => [200013, 200014, 429].includes(Number(code))))) {
+    throw new ProbeError('RATE_LIMITED', '微信暂时限制了请求。');
+  }
+  const message = parts.flatMap(p => [p.err_msg, p.errmsg, p.msg, p.message])
+    .filter(value => typeof value === 'string').join(' ');
+  if (message) checkWechatPage(message);
+}
+
+export function checkWechatPage(html) {
   if (/secitptpage\/(?:template\/)?verify(?:\.html|\.js|\d+\.)/i.test(html) || /id=["']js_verify["']/i.test(html)) {
     throw new ProbeError('VERIFICATION_REQUIRED', '微信要求完成验证，请先在微信中正常打开文章。');
   }
+  // A valid article may itself discuss rate limits or verification.
+  if (/id=["']js_content["']/i.test(html)) return;
+  if (/(?:操作|访问|请求)(?:过于|太)?频繁|频率超限|too many requests|(?:rate|freq)[ _-]?limit|freq(?:uency)?[ _-]?control|too frequent/i.test(html)) {
+    throw new ProbeError('RATE_LIMITED', '微信提示访问过于频繁，请稍后再试。');
+  }
+  if (/环境异常|请完成验证|请进行验证|安全验证|js_verify|appmsgcaptcha|captcha required|verify required/i.test(html)) {
+    throw new ProbeError('VERIFICATION_REQUIRED', '微信要求完成验证，请先在微信中正常打开文章。');
+  }
+}
+
+export const stopBatch = error => ['CANCELLED', 'RATE_LIMITED', 'VERIFICATION_REQUIRED', 'SERVICE_UNAVAILABLE', 'BATCH_LIMIT'].includes(error?.code);
+
+export function parseArticle(html, source) {
+  const url = wechatUrl(source);
+  if (html.trimStart().startsWith('{')) {
+    let payload;
+    try { payload = JSON.parse(html); } catch {}
+    checkWechatReply(payload);
+  }
+  checkWechatPage(html);
   const extract = (...patterns) => {
     for (const pattern of patterns) {
       const match = html.match(pattern);
@@ -129,15 +177,15 @@ export function candidatesFromBytes(bytes, biz) {
 }
 
 export class WechatHttp {
-  constructor({ intervalMs = 3500, timeoutMs = 25000, fetchImpl = globalThis.fetch, userAgent = wechatUserAgent() } = {}) {
+  constructor({ intervalMs = 5000, timeoutMs = 25000, fetchImpl = globalThis.fetch, userAgent = wechatUserAgent(), checkStop = () => {} } = {}) {
+    this.checkStop = checkStop;
     this.intervalMs = intervalMs; this.timeoutMs = timeoutMs; this.fetchImpl = fetchImpl; this.userAgent = userAgent; this.last = 0;
   }
   async get(input, headers = {}) {
     let url = wechatUrl(input);
-    let transientRetried = false;
     for (let redirects = 0; redirects < 4; redirects++) {
       await wait(Math.max(0, this.last + this.intervalMs - Date.now()));
-      this.last = Date.now();
+      this.checkStop(); this.last = Date.now();
       let response;
       try {
         response = await this.fetchImpl(url, {
@@ -149,23 +197,26 @@ export class WechatHttp {
         const location = response.headers.get('location');
         await response.body?.cancel();
         if (!location) throw new ProbeError('REMOTE_ERROR', '微信返回无目标地址的跳转。');
-        url = wechatUrl(new URL(location, url).href);
+        const target = new URL(location, url);
+        checkRedirect(target);
+        url = wechatUrl(target.href);
         continue;
       }
       if (response.status !== 200) {
         await response.body?.cancel();
-        if ([502, 503, 504].includes(response.status) && !transientRetried) {
-          transientRetried = true;
-          await wait(10000);
-          continue;
-        }
-        throw new ProbeError(response.status === 429 ? 'RATE_LIMITED' : 'HTTP_ERROR', '微信请求未成功。', { status: response.status });
+        checkResponseStatus(response);
+        throw new ProbeError('HTTP_ERROR', '微信请求未成功。', { status: response.status });
       }
       const chunks = []; let size = 0;
-      for await (const chunk of response.body) {
-        size += chunk.length;
-        if (size > 16 * 1024 * 1024) throw new ProbeError('RESPONSE_TOO_LARGE', '微信响应超过原型的大小限制。');
-        chunks.push(Buffer.from(chunk));
+      try {
+        for await (const chunk of response.body) {
+          size += chunk.length;
+          if (size > 16 * 1024 * 1024) throw new ProbeError('RESPONSE_TOO_LARGE', '微信响应超过大小限制。');
+          chunks.push(Buffer.from(chunk));
+        }
+      } catch (error) {
+        if (error instanceof ProbeError) throw error;
+        throw new ProbeError('NETWORK_ERROR', '读取微信响应时连接中断。');
       }
       return { body: Buffer.concat(chunks).toString('utf8'), cookies: response.headers.getSetCookie?.() || [], contentType: response.headers.get('content-type') || '' };
     }
@@ -200,7 +251,7 @@ export class HistoryProvider {
       for (const key of ['uin', 'key', 'pass_ticket', 'devicetype', 'version', 'lang']) if (fields[key]) url.searchParams.set(key, fields[key]);
       const result = await this.http.get(url.href, { Cookie: authCookie(fields) });
       collectCookies(fields, result.cookies);
-      if (/操作频繁|访问过于频繁/.test(result.body)) throw new ProbeError('RATE_LIMITED', '微信提示访问过于频繁，请稍后再试。');
+      checkWechatPage(result.body);
       const token = result.body.match(/poc_token\s*[:=]\s*["']([^"']+)["']/);
       if (token) fields.poc_token = token[1];
       for (const rawCookie of result.cookies) {
@@ -217,8 +268,8 @@ export class HistoryProvider {
     const response = await this.http.get(url.href, { Referer: fields.referer || historyHome(biz), Cookie: authCookie(fields), Accept: 'application/json,text/plain,*/*', 'X-Requested-With': 'XMLHttpRequest' });
     let payload;
     try { payload = JSON.parse(response.body); } catch {
-      throw new ProbeError(/操作频繁|访问过于频繁/.test(response.body) ? 'RATE_LIMITED' : 'AUTH_REQUIRED',
-        /操作频繁|访问过于频繁/.test(response.body) ? '微信提示访问过于频繁，请稍后再试。' : '历史接口未返回 JSON，可能需要重新登录或完成验证。');
+      checkWechatPage(response.body);
+      throw new ProbeError('AUTH_REQUIRED', '历史接口未返回 JSON，可能需要重新登录或完成验证。');
     }
     return parseHistoryPage(payload, biz, offset);
   }
@@ -244,6 +295,7 @@ export class AuthorProvider {
     for (const key of ['uin', 'key', 'pass_ticket', 'devicetype', 'version', 'lang', 'exportkey', 'appmsg_token']) if (fields[key]) url.searchParams.set(key, fields[key]);
     const response = await this.http.get(url.href, { Cookie: authCookie(fields) });
     collectCookies(fields, response.cookies);
+    checkWechatPage(response.body);
     const author = response.body.match(/(?:["']?(?:author_id|authorId|user_name)["']?)\s*[:=]\s*["']([^"']+)["']/);
     const token = response.body.match(/(?:["']?appmsg_token["']?)\s*[:=]\s*["']([^"']+)["']/);
     fields.author_id = author?.[1] || fields.author_id || this.authorId;
@@ -264,16 +316,17 @@ export class AuthorProvider {
     for (const key of ['uin', 'key', 'pass_ticket', 'devicetype', 'version', 'lang']) if (fields[key]) referer.searchParams.set(key, fields[key]);
     const response = await this.http.get(url.href, { Cookie: authCookie(fields), Referer: referer.href, Accept: 'application/json,text/plain,*/*', 'X-Requested-With': 'XMLHttpRequest' });
     let payload;
-    try { payload = JSON.parse(response.body); } catch { throw new ProbeError('AUTH_REQUIRED', '新版历史接口未返回 JSON。', { contentType: response.contentType, bytes: Buffer.byteLength(response.body), verificationPage: /环境异常|完成验证|js_verify/.test(response.body), clientRequired: /请在微信|微信客户端/.test(response.body) }); }
+    try { payload = JSON.parse(response.body); } catch { checkWechatPage(response.body); throw new ProbeError('AUTH_REQUIRED', '新版历史接口未返回 JSON。', { contentType: response.contentType, bytes: Buffer.byteLength(response.body), verificationPage: /环境异常|完成验证|js_verify/.test(response.body), clientRequired: /请在微信|微信客户端/.test(response.body) }); }
     return parseAuthorPage(payload, biz, cursor);
   }
 }
 
 export function parseAuthorPage(payload, biz, cursor) {
+  checkWechatReply(payload);
   const codes = [payload?.ret, payload?.base_resp?.ret].filter(value => value !== undefined);
   if (!codes.length || codes.some(value => Number(value) !== 0)) {
     const ret = codes.find(value => Number(value) !== 0);
-    throw new ProbeError(Number(ret) === -3 ? 'AUTH_REQUIRED' : Number(ret) === 200013 ? 'RATE_LIMITED' : 'REMOTE_ERROR', '新版历史请求没有成功。', { ret: typeof ret === 'number' ? ret : 'missing_or_unknown' });
+    throw new ProbeError(Number(ret) === -3 ? 'AUTH_REQUIRED' : 'REMOTE_ERROR', '新版历史请求没有成功。', { ret: typeof ret === 'number' ? ret : 'missing_or_unknown' });
   }
   if (!Array.isArray(payload.articles)) throw new ProbeError('INVALID_HISTORY', '新版历史接口缺少文章数组。');
   const articles = []; let unresolved = 0;
@@ -302,11 +355,12 @@ export function articleIdentity(url) {
 }
 
 export function parseHistoryPage(payload, biz, offset) {
+  checkWechatReply(payload);
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new ProbeError('INVALID_HISTORY', '历史响应结构异常。');
   const codes = [payload.ret, payload.base_resp?.ret].filter(value => value !== undefined);
   const ret = codes.find(value => value !== 0 && value !== '0') ?? codes[0];
   if (ret !== 0 && ret !== '0') {
-    const code = [-3, -6, -8, -13].includes(Number(ret)) ? 'AUTH_REQUIRED' : [200013, 200014].includes(Number(ret)) ? 'RATE_LIMITED' : 'REMOTE_ERROR';
+    const code = [-3, -6, -8, -13].includes(Number(ret)) ? 'AUTH_REQUIRED' : 'REMOTE_ERROR';
     throw new ProbeError(code, '微信没有接受历史列表请求。', { ret: typeof ret === 'number' || /^-?\d+$/.test(ret) ? Number(ret) : 'missing_or_unknown' });
   }
   let messages = payload.general_msg_list;
@@ -344,7 +398,7 @@ export async function enumerateHistory({ firstPage, fetchPage, onPage = async ()
   const articles = new Map(initialArticles.map(article => [article.id, article]));
   const pages = [...initialPages]; const signatures = new Set(initialPages.map(item => item.signature).filter(Boolean));
   const offsets = new Set(initialPages.map(item => item.offset)); let page = firstPage;
-    let unresolved = initialPages.reduce((sum, item) => sum + (item.unresolved || 0), 0);
+  let unresolved = initialPages.reduce((sum, item) => sum + (item.unresolved || 0), 0);
   for (let n = 0; n < maxPages; n++) {
     if (offsets.has(page.offset)) throw new ProbeError('PAGINATION_LOOP', '历史列表游标重复，任务未完成。');
     offsets.add(page.offset);
@@ -360,7 +414,10 @@ export async function enumerateHistory({ firstPage, fetchPage, onPage = async ()
     const emptyEnd = page.messageCount === 0 && page.canContinue === false;
     // Missing/contradictory pagination metadata is uncertainty, never success.
     const endpointEnd = emptyEnd || (page.messageCount > 0 && page.canContinue === false && page.nextOffset === null);
-    const action = await onPage({ articles: [...articles.values()], evidence, pages, unresolved, endpointEnd });
+    // Large scans consume just the incoming page. Materialize the full directory
+    // only when a reader needs it, instead of cloning it on every page.
+    const action = await onPage({ get articles() { return [...articles.values()]; },
+      pageArticles: page.articles, total: articles.size, evidence, pages, unresolved, endpointEnd });
     if (endpointEnd) return { articles: [...articles.values()], pages, unresolved, endpointEnd: true,
       coverage: 'ENDPOINT_EXHAUSTED_UNVERIFIED', endReason: emptyEnd ? 'explicit_empty_end' : 'explicit_nonadvancing_end' };
     if (page.messageCount === 0 || page.nextOffset === null) throw new ProbeError('PAGINATION_UNCERTAIN', '接口分页信号矛盾，不能认定已拉完。');

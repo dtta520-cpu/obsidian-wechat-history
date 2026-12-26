@@ -1,6 +1,6 @@
 import { parseHTML } from 'linkedom';
 import TurndownService from 'turndown';
-import { fingerprint, parseArticle, ProbeError, publicArticleUrl, wait } from './core.mjs';
+import { checkResponseStatus, checkWechatPage, checkWechatReply, checkRedirect, fingerprint, parseArticle, ProbeError, publicArticleUrl, stopBatch, wait } from './core.mjs';
 import { sharedContent } from './share-content.mjs';
 import { pageIdentity } from './single-article.mjs';
 import { prepareReadingLayout, addReadingRules, tidyMarkdown } from './reading-layout.mjs';
@@ -33,21 +33,42 @@ export function imageUrl(input) {
 }
 
 export class ImageClient {
-  constructor(fetchImpl = globalThis.fetch) { this.fetchImpl = fetchImpl; this.last = 0; }
-  async get(input) {
+  constructor(fetchImpl = globalThis.fetch, checkStop = () => {}) { this.fetchImpl = fetchImpl; this.checkStop = checkStop; this.last = 0; }
+  async get(input, countRedirect = () => {}) {
     let url = imageUrl(input);
     for (let hop = 0; hop < 3; hop++) {
-      await wait(Math.max(0, this.last + 200 - Date.now())); this.last = Date.now();
+      await wait(Math.max(0, this.last + 600 - Date.now())); this.checkStop(); this.last = Date.now();
       let response;
       try { response = await this.fetchImpl(url, { redirect: 'manual', signal: AbortSignal.timeout(20000), headers: { Referer: 'https://mp.weixin.qq.com/' } }); }
       catch { throw new ProbeError('IMAGE_NETWORK_ERROR', '图片连接失败。'); }
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location'); await response.body?.cancel();
         if (!location) throw new ProbeError('IMAGE_REDIRECT', '图片跳转异常。');
-        url = imageUrl(new URL(location, url).href); continue;
+        const target = new URL(location, url);
+        checkRedirect(target);
+        url = imageUrl(target.href);
+        if (hop < 2) countRedirect();
+        continue;
       }
-      if (response.status !== 200) { await response.body?.cancel(); throw new ProbeError('IMAGE_HTTP_ERROR', '图片请求失败。', { status: response.status }); }
-      const type = response.headers.get('content-type')?.split(';')[0].toLowerCase();
+      if (response.status !== 200) { await response.body?.cancel(); checkResponseStatus(response); throw new ProbeError('IMAGE_HTTP_ERROR', '图片请求失败。', { status: response.status }); }
+      const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+      if (['text/html', 'text/plain', 'application/json'].includes(type)) {
+        // Never treat a challenge page as an ordinary failed image and
+        // continue through the rest of a batch.
+        const parts = [];
+        let remaining = 32 * 1024;
+        for await (const chunk of response.body || []) {
+          parts.push(Buffer.from(chunk).subarray(0, remaining));
+          remaining -= chunk.length;
+          if (remaining <= 0) break;
+        }
+        const text = Buffer.concat(parts).toString('utf8');
+        let reply;
+        try { reply = JSON.parse(text); } catch {}
+        checkWechatReply(reply);
+        checkWechatPage(text);
+        if (type === 'text/html') throw new ProbeError('VERIFICATION_REQUIRED', '图片请求返回网页，请先在微信中核对。');
+      }
       const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif' }[type];
       if (!extension) { await response.body?.cancel(); throw new ProbeError('IMAGE_TYPE_UNSUPPORTED', '图片格式未获支持。'); }
       const chunks = []; let bytes = 0;
@@ -56,6 +77,7 @@ export class ImageClient {
         if (bytes > 20 * 1024 * 1024) throw new ProbeError('IMAGE_TOO_LARGE', '图片超过 20 MB。');
         chunks.push(Buffer.from(chunk));
       }
+      if (!bytes) throw new ProbeError('IMAGE_EMPTY', '图片内容为空。');
       return { data: Buffer.concat(chunks), extension };
     }
     throw new ProbeError('IMAGE_REDIRECT', '图片跳转次数过多。');
@@ -113,7 +135,7 @@ export async function formatArticle({ html, article, account, saveImage, stop = 
       if (!saveImage) throw new ProbeError('IMAGE_REMOTE_ONLY', '本次保留远程图片。');
       const local = await saveImage(imageUrl(source).href); img.setAttribute('src', local); imagesSaved++;
     } catch (error) {
-      if (error.code === 'CANCELLED') throw error;
+      if (stopBatch(error)) throw error;
       warnings.push(error.code || 'IMAGE_FAILED');
       try {
         const remote = imageUrl(source).href;

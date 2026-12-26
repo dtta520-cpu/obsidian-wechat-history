@@ -71,8 +71,12 @@ test('增量遇到整页已知文章才停止，保留目录、勾选和分页�
   assert.equal(reopened.plugin.selected.size, 3);
   await h.plugin.checkUpdates();
   assert.deepEqual(JSON.parse(h.files.get(manifest)).lastIncrement.ids, []);
-  assert.equal(h.view.newOnly.hidden, true);
+  assert.equal(h.view.newOnly.hidden, false, 'Earlier additions remain available until saved');
   assert.equal(h.view.rowControls.length, 5);
+  h.view.newOnly.onclick();
+  assert.equal(h.view.rowControls.length, 2);
+  h.view.chooseStatus('recent');
+  assert.equal(h.view.rowControls.length, 0, 'The last check itself found no new entries');
 });
 
 test('检查新增只接受可核实的结果，中断、限流、空响应和未解析记录不覆盖旧数据', async () => {

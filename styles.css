@@ -20,10 +20,17 @@
 .wechat-history-view .wechat-log p { margin: 5px 0; }
 .wechat-history-view progress { width: 100%; margin: 12px 0; }
 .wechat-history-view .wechat-transfer { font-size: var(--font-small); color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.wechat-history-view .wechat-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; overflow: hidden; background: var(--background-modifier-border); border: 1px solid var(--background-modifier-border); border-radius: 8px; }
-.wechat-history-view .wechat-stats > div { display: flex; flex-direction: column; gap: 4px; align-items: center; padding: 10px 4px; background: var(--background-primary); }
+.wechat-history-view .wechat-stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; overflow: hidden; background: var(--background-modifier-border); border: 1px solid var(--background-modifier-border); border-radius: 8px; }
+.wechat-history-view .wechat-stats > button { display: flex; flex-direction: column; gap: 4px; align-items: center; padding: 10px 4px; height: auto; border-radius: 0; box-shadow: none; background: var(--background-primary); }
+.wechat-history-view .wechat-stats > button:hover { background: var(--background-modifier-hover); }
+.wechat-history-view .wechat-stats > button[aria-pressed=true] { box-shadow: inset 0 -3px var(--interactive-accent); background: var(--background-secondary); }
+.wechat-history-view .wechat-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.wechat-history-view .wechat-heading h3 { flex: 1 1 190px; margin: 0; }
+.wechat-history-view .wechat-audit { padding: 8px 12px; border-radius: 6px; line-height: 1.6; background: var(--background-secondary); margin: 0 0 10px; }
+.wechat-history-view .wechat-filters select { min-width: 105px; }
+.wechat-history-view .wechat-selection-summary { line-height: 1.65; }
 .wechat-history-view .wechat-stats strong { font-size: 1.25em; font-variant-numeric: tabular-nums; }
-.wechat-history-view .wechat-stats > div:first-child strong { color: var(--color-green, #2f9e44); }
+.wechat-history-view .wechat-stats > button:first-child strong { color: var(--color-green, #2f9e44); }
 .wechat-history-view .wechat-stats span { font-size: var(--font-smallest); color: var(--text-muted); }
 .wechat-history-view .wechat-filters { margin: 16px 0 6px; }
 .wechat-history-view .wechat-dates label { display: flex; align-items: center; gap: 6px; font-size: var(--font-small); }
@@ -38,7 +45,7 @@
 .wechat-history-view [hidden] { display: none !important; }
 @container (max-width: 440px) {
   .wechat-history-view .wechat-stats { display: flex; flex-wrap: wrap; }
-  .wechat-history-view .wechat-stats > div { flex: 1 1 28%; }
+  .wechat-history-view .wechat-stats > button { flex: 1 1 28%; }
   .wechat-history-view .wechat-dates { width: 100%; }
   .wechat-history-view .wechat-dates label { flex: 1 1 130px; min-width: 0; }
   .wechat-history-view .wechat-dates input { flex: 1; width: 100%; padding-inline: 5px; }
@@ -46,6 +53,12 @@
 }
 .wechat-history-view .wechat-selection-summary { margin-bottom: 10px; font-size: var(--font-small); color: var(--text-muted); }
 .wechat-history-view .wechat-article-list { max-height: 460px; overflow-y: auto; border: 1px solid var(--background-modifier-border); border-radius: 8px; }
+.wechat-history-view .wechat-article-list.is-virtual { overflow-anchor: none; contain: layout paint; }
+.wechat-history-view .wechat-spacer { height: var(--wechat-gap, 0); pointer-events: none; }
+.wechat-history-view .is-virtual .wechat-article-row { box-sizing: border-box; height: var(--wechat-row-height); align-items: center; padding-block: 6px; overflow: hidden; }
+.wechat-history-view .is-virtual .wechat-article-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: min(1em, 17px); line-height: 1.4; overflow: hidden; }
+.wechat-history-view .is-virtual .wechat-article-meta { flex-wrap: nowrap; white-space: nowrap; }
+.wechat-history-view .is-virtual .wechat-article-meta span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .wechat-history-view .wechat-article-list > p { padding: 0 14px; }
 .wechat-history-view .wechat-article-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; cursor: pointer; border-bottom: 1px solid var(--background-modifier-border); }
 .wechat-history-view .wechat-article-row:last-child { border-bottom: 0; }

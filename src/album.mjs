@@ -1,4 +1,4 @@
-import { ProbeError, wechatUrl, publicArticleUrl, articleIdentity, entities, enumerateHistory } from './core.mjs';
+import { checkWechatPage, checkWechatReply, ProbeError, wechatUrl, publicArticleUrl, articleIdentity, entities, enumerateHistory } from './core.mjs';
 
 const cleanText = value => entities(String(value ?? '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 
@@ -15,11 +15,11 @@ export function catalogSource(input) {
 }
 
 export function parseAlbumPage(payload, target, cursor = '') {
+  checkWechatReply(payload);
   const codes = [payload?.ret, payload?.base_resp?.ret].filter(value => value !== undefined);
   const ret = codes.find(value => value !== 0 && value !== '0') ?? codes[0];
   if (ret !== 0 && ret !== '0') {
-    const code = [200013, 200014].includes(Number(ret)) ? 'RATE_LIMITED'
-      : [-3, -6, -8, -13].includes(Number(ret)) ? 'ALBUM_ACCESS_REQUIRED' : 'INVALID_ALBUM';
+    const code = [-3, -6, -8, -13].includes(Number(ret)) ? 'ALBUM_ACCESS_REQUIRED' : 'INVALID_ALBUM';
     throw new ProbeError(code, '微信没有返回可用的合集目录，请确认合集仍可正常打开。');
   }
   const data = payload?.getalbum_resp;
@@ -71,21 +71,30 @@ export class AlbumProvider {
     const { body } = await this.http.get(url.href, { 'X-Requested-With': 'XMLHttpRequest' });
     let payload;
     try { payload = JSON.parse(body); } catch {
+      checkWechatPage(body);
       throw new ProbeError(/验证|secitptpage|js_verify/.test(body) ? 'VERIFICATION_REQUIRED' : 'INVALID_ALBUM', '未取得合集目录，请在微信中确认链接可正常打开。');
     }
     return parseAlbumPage(payload, target, cursor);
   }
 }
 
-export async function enumerateAlbum({ provider, target, firstPage, onPage, checkStop = () => {}, maxPages = 2000 }) {
-  const history = await enumerateHistory({ firstPage, maxPages, onPage,
-    fetchPage: async cursor => {
-      checkStop();
-      const page = await provider.page(target, cursor);
-      if (page.expectedTotal !== null && firstPage.expectedTotal !== null && page.expectedTotal !== firstPage.expectedTotal) throw new ProbeError('ALBUM_CHANGED', '合集篇数在读取期间发生变化，请刷新目录重试。');
-      return page;
-    },
-  });
+export async function enumerateAlbum({ provider, target, firstPage, onPage, checkStop = () => {}, maxPages = 2000, resume = null }) {
+  // On continuation the first page has already been fetched to verify the album.
+  if (resume && (resume.expectedTotal !== firstPage.expectedTotal
+    || resume.firstId !== firstPage.articles[0]?.id)) {
+    throw new ProbeError('ALBUM_CHANGED', '合集已变化，请从头刷新。');
+  }
+  const next = async cursor => {
+    checkStop();
+    const page = await provider.page(target, cursor);
+    if (page.expectedTotal !== null && firstPage.expectedTotal !== null && page.expectedTotal !== firstPage.expectedTotal) {
+      throw new ProbeError('ALBUM_CHANGED', '合集篇数在读取期间发生变化，请从头刷新。');
+    }
+    return page;
+  };
+  const history = await enumerateHistory({ firstPage: resume ? await next(resume.nextOffset) : firstPage,
+    maxPages: resume ? maxPages - 1 : maxPages, onPage, fetchPage: next,
+    initialArticles: resume?.articles, initialPages: resume?.pages });
   if (firstPage.expectedTotal !== null && history.articles.length !== firstPage.expectedTotal) {
     throw new ProbeError('ALBUM_COUNT_MISMATCH', `合集显示 ${firstPage.expectedTotal} 篇，实际读到 ${history.articles.length} 篇，目录未通过完整性核对，请稍后刷新。`);
   }

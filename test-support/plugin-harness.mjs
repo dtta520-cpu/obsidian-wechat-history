@@ -70,8 +70,11 @@ export async function pluginHarness({ settings = {}, initialFiles = new Map(), p
     addIcon: (id, svg) => icons.set(id, svg), setIcon: (element, id) => { assert(icons.has(id)); element.setAttribute('data-icon', id); },
   };
   const module = { exports: {} };
+  let networkAttempts = 0;
   const context = { module, exports: module.exports, require: name => {
     requested.push(name); if (name === 'obsidian') return api;
+    // Even accidental use of a real image client cannot leave the test process.
+    if (name === 'node:https') return { request() { networkAttempts++; assert.fail('Network disabled in plugin tests'); } };
     assert(name.startsWith('node:'), `Unexpected external dependency: ${name}`); return require(name);
   }, Buffer, URL, URLSearchParams, AbortSignal, TextDecoder, setTimeout, clearTimeout, setInterval, clearInterval, process, console,
     navigator: { clipboard: { writeText: async value => { clipboardWrites.push(value); } } } };
@@ -89,6 +92,7 @@ export async function pluginHarness({ settings = {}, initialFiles = new Map(), p
       await this.modify(file, text);
       return text;
     },
+    async delete(file) { assert(files.has(file.path)); files.delete(file.path); writes.push(file.path); },
     async createBinary(path, content) { assert(!files.has(path)); files.set(path, content); writes.push(path); },
   };
   const app = { vault, workspace: {
@@ -108,6 +112,7 @@ export async function pluginHarness({ settings = {}, initialFiles = new Map(), p
   await plugin.onload();
   await layoutReady?.();
   return { plugin, app, vault, files, writes, registered, domEvents, notices, requested, document, leaves, clipboardWrites,
+    get networkAttempts() { return networkAttempts; },
     get settings() { return savedSettings; }, get createdLeaves() { return createdLeaves; }, get revealed() { return revealed; },
   };
 }
