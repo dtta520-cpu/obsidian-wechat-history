@@ -6,7 +6,7 @@
 
 在 **Windows / macOS 桌面版 Obsidian** 中，可粘贴一篇或多篇微信公众号文章链接，也可从公众号历史或合集目录中勾选文章。文章生成 Markdown 笔记，图片可下载到本地。
 
-当前版本为 **0.8.0**。插件独立运行，不需要 AI、wechatDownload、微信读书、MCP 服务，也不需要额外安装 Python、Node.js 或 Docker。
+当前版本为 **0.9.0**，详见[更新记录](CHANGELOG.md)。插件独立运行，不需要 AI、wechatDownload、微信读书、MCP 服务，也不需要额外安装 Python、Node.js 或 Docker。
 
 ### 主要功能
 
@@ -55,7 +55,7 @@
 
 也可从 Release 单独下载上述三个文件。若笔记库自定义了配置目录，请使用该目录下的 `plugins` 文件夹。GitHub 自动生成的 “Source code” 压缩包是开发源码，不能直接安装。
 
-**升级时保留 `data.json`、笔记和附件。** 0.3.4 将公开名称从 WeChat History Archive 改为 WeChat Official Account Archive，插件 ID、保存目录和设置格式不变，不需要迁移已有归档。
+**升级时保留 `data.json`、`import-*.json`、归档记录、笔记和附件。** 插件 ID 和保存目录不变。多台设备请使用同一版本，等待同步完成再继续。0.8.0 及更早版本无法读取新版的大型导入队列和单篇增量记录。
 
 ### 使用
 
@@ -74,7 +74,10 @@
 1. 点击 **批量导入链接**，手动粘贴文本或选择 UTF-8 的 TXT、Markdown 文件。单次最多 32 MiB。
 2. 点击 **离线解析**。插件只在本地提取微信文章链接、清除会话参数、合并重复项，核对已有记录和笔记。无法离线识别的短链接会标为“待识别”，确认前不会访问微信。
 3. 取消勾选不需要的链接，核对总数和本批上限，再点击 **确认归档**。结果按公众号写入各自的单篇归档。此流程不读取微信缓存，也不拉取历史目录。只有网页提供统一标识时才能识别不同形式的同一篇文章。
-4. 下一批需要手动确认。重启后点击 **继续上次导入** 可重新核对未完成项。确认后，待处理的公开链接和保存目录会保存在插件设置中。**清除待导入列表** 只清空队列。失败的链接可重新粘贴核对。
+4. 每批开始前会再核对本批文章的本地笔记。已能确认归档的文章直接跳过，跳过后不从下一批补入其他链接。下一批仍需手动确认。
+5. 重启后点击 **继续上次导入** 核对未完成项。未能识别公众号的短链接也保留在列表中，需再次确认才会请求。其他失败链接可重新粘贴核对。**清除待导入列表** 不会删除笔记、附件或任务记录。
+
+确认后，小列表保存在插件设置中。达到 500 条或链接列表的 JSON 超过 32 KiB 时，插件将清理后的公开链接单独写入插件目录的 `import-*.json`，设置中仅保留文件标识、校验值、保存目录和进度。普通续批只推进位置，队列文件中可能仍包含已完成的链接。全部完成、替换或清除时，插件只移除通过校验的旧队列文件。旧版大列表在加载时自动迁移。若队列缺失或被改动，请先核对同步及备份。
 
 #### 保存一个公众号的历史文章
 
@@ -111,7 +114,7 @@
 #### 检查归档与补图
 
 1. 点击 **检查归档**，离线读取当前公众号文件夹及其普通子目录内的 Markdown 笔记，用 YAML 中的 `article_id` 核对任务中的文章。可以识别去掉文件名指纹的改名笔记。请保留此属性。可在列表中直接打开已匹配的笔记，或点击 **查看副本** 逐份核对。其他公众号目录、隐藏目录和附件文件夹不参与匹配。
-2. 选择 **完整性异常**、**笔记缺失**、**重复笔记** 或 **待补图** 查看对应文章。检查覆盖插件生成的指纹附件引用，按文件统计缺失数量，单独列出受影响的文章数。**疑似空正文** 和 **图片异常** 只作提示。图片检查核对受支持格式的文件头，无法发现所有损坏。
+2. 选择 **完整性异常**、**笔记缺失**、**重复笔记** 或 **待补图** 查看对应文章。检查覆盖插件生成的指纹附件引用，按文件统计缺失数量，单独列出受影响的文章数。**疑似空正文** 和 **图片异常** 只作提示。图片检查核对受支持格式的文件头，无法发现所有损坏。**检查归档** 每次都重新核对笔记和附件是否存在。在同一会话中，未变化的图片可以复用上次检查结果。若刚恢复备份、同步后有疑问或图片内容可能在相同时间戳下被替换，请点击 **完整检查** 重新核对图片文件头。两种检查均离线、只读。
 3. 检查本身只读。点击 **预览修复**，确认后才将检查结果写入任务记录并更新索引。所有笔记和附件都会保留。重复或来源冲突的文件请手动核对。缺失笔记可重新勾选保存。
 4. 如需联网补图，先开启“下载图片”，再点 **补齐图片**，核对范围和可能需要重读的原文数。缺失本地附件时会读取原文，核对公众号、文章和图片地址指纹后再下载。已有同名附件会复用。插件只更新匹配的图片引用，跳过重复、来源冲突或补图期间被编辑的笔记。
 5. 0.6.0 起会记录下载失败的图片指纹。更早版本仅针对归档生成的带宽度标记且符合微信域名限制的远程图片重试。主动关闭图片下载时保留的远程图片不会参与补图。
@@ -158,7 +161,7 @@
 
 **索引批注保护** 请在自动区域外的“我的批注”下写笔记。插件只更新经过校验的自动区域，遇到区域内部修改或其他文件占用索引路径时保留原文件。旧版索引能从原记录核实时才会迁移。迁移和手动更新已有索引时，内容有变化会先在同目录保存一份带时间戳的 .bak 备份。遇到冲突，请先将原文件另存并移开，再检查归档、预览修复。
 
-**大目录写入** 500 篇起，勾选和刷新中的勾选使用各自的小文件。5,000 篇起，批量保存和补图优先写入变更记录，达到阈值再合并。面板显示最新状态，Markdown 索引保留上次快照。按 **更新索引** 并确认即可同步链接。检查新增为零时不重写主目录或索引。请保留并一起同步同一任务下的全部记录文件。合集和单篇记录各有对应的文件名。已下载的图片支持离线阅读；下载失败而保留的远程图片仍需要网络。
+**大目录写入** 500 篇起，勾选和刷新中的勾选使用各自的小文件。任务已有 5,000 篇时，批量保存、补图、单篇追加和多链接导入优先写入变更记录。单篇归档的 `单篇归档记录.进度.json` 包含尚未合并的新文章，备份时请一并保留。累计变更达到阈值或单篇增量超过 96 KiB 时会合并到主记录。面板显示最新状态，Markdown 索引保留上次快照。按 **更新索引** 并确认即可同步链接。检查新增为零时不重写主目录或索引。请保留并一起同步同一任务下的全部记录文件。合集和单篇记录各有对应的文件名。已下载的图片支持离线阅读；下载失败而保留的远程图片仍需要网络。
 
 ### 常见问题与限制
 
@@ -172,7 +175,7 @@
 | 排版与原网页不同 | Markdown 以阅读为主，改善空白、强调、表格及图片布局，但不完全复刻微信模板的背景、字体和定位效果。 |
 | 音频或视频没有下载 | 保留原文入口和可提取的文字介绍，不下载音视频本体，也不生成转写。 |
 
-0.8.0 使用合成数据进行 5 万篇和 10 万篇离线测试及模拟 Obsidian 面板验证，未对真实微信账号执行批量测试。此前版本的实机记录见 Mac 安装说明。尚未完成真实 Obsidian 界面的全面自动化验收，也未覆盖所有公众号样式。微信网页接口及缓存格式可能变化。
+0.9.0 使用合成数据进行 5 万篇和 10 万篇离线测试及模拟 Obsidian 面板验证，未对真实微信账号执行批量测试。此前版本的实机记录见 Mac 安装说明。尚未完成真实 Obsidian 界面的全面自动化验收，也未覆盖所有公众号样式。微信网页接口及缓存格式可能变化。
 
 ### 隐私、账号与网络
 
@@ -206,7 +209,9 @@ Mac 读取 Chromium Simple Cache v5 的 URL key，不扫描响应正文；不兼
 
 插件不会修改上述目录；跳过聊天数据库、登录数据库、独立 Cookie 数据库和聊天附件目录。会话参数只在内存中使用，不写入设置、笔记或进度文件。粘贴链接在保存设置前会去除会话及追踪参数，旧配置在启动时也会清理。新归档的正文和表格中的微信文章超链接也会清理这些参数。普通保存会保留已有笔记。主动点击“补齐图片”时，插件会下载匹配的附件，并在必要时修正对应的图片引用。
 
-**本地保存与同步。** 文章、图片、公共来源链接、索引和进度通过 Obsidian 接口写入所选的笔记库文件夹，插件设置通过 Obsidian 配置接口保存。若笔记库启用了同步，这些文件也会按原有设置同步。
+**本地保存与同步** 文章、图片、公共来源链接、索引和进度通过 Obsidian 接口写入所选的笔记库文件夹。插件设置和待导入队列保存在插件目录。同步范围取决于笔记库的配置。
+
+写入前会核对已载入的任务记录、进度和勾选。发现其他设备已更新本地记录时，插件会停止写入。等待同步完成，点击 **重新载入任务** 并核对勾选后再操作。重新载入会放弃面板中未写入的变更。若上次修复中断，请重新检查归档并确认修复。设备离线时无法知道另一端尚未同步的改动，请避免同时编辑同一任务。
 
 **连接重试。** 使用者主动获取历史目录但未连接时，返回 Obsidian 可触发一次缓存检查和目录重试；等待超过 10 分钟、取消或更换来源后不再自动重试。连接提示只保存在内存中，不自动打开微信、发送消息或操作鼠标键盘。
 
@@ -223,11 +228,11 @@ npm ci
 npm run check
 ```
 
-另可运行 `npm run benchmark`，分别用本地生成的 5 万和 10 万篇文章测试列表、筛选、勾选写入、模拟分页、正文转换、图片复用和完整性检查。耗时基于内存笔记库，不含真实网络和磁盘延迟。
+另可运行 `npm run benchmark`，分别用本地生成的 5 万和 10 万篇文章测试列表、筛选、勾选写入、模拟分页、正文转换、图片复用和完整性检查。`npm run benchmark:import` 可单独检查同等规模的待导入队列和单篇归档，每次确认 5 条，统计写入量并验证重启恢复。两组测试均使用内存笔记库，不含真实网络和磁盘延迟。
 
 构建产物位于 `dist/wechat-history-archive/`；运行所需第三方库已打包到 `main.js`，最终用户不需要开发环境。测试使用虚构会话和本地样例，不连接实际微信账号。构建会将 CSS 解析依赖中的动态错误类型查找替换为静态映射，保留依赖许可，并在上游代码变化时停止构建。
 
-发布标签必须与 `manifest.json` 的版本完全一致，例如 `0.8.0`，不加 `v` 前缀。社区安装要求 Release 单独附上 `main.js`、`manifest.json` 和 `styles.css`。
+发布标签必须与 `manifest.json` 的版本完全一致，例如 `0.9.0`，不加 `v` 前缀。社区安装要求 Release 单独附上 `main.js`、`manifest.json` 和 `styles.css`。
 
 采用 [MIT 许可证](LICENSE)。项目及第三方许可全文包含在 `main.js` 的注释中；手动安装包还附带 `LICENSE` 和 `THIRD-PARTY-NOTICES.txt`。更新记录见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -239,7 +244,7 @@ npm run check
 
 Save individual or selected WeChat Official Account (微信公众号) articles as Markdown notes with local images in **Obsidian on Windows or macOS**. Save one article directly, or fetch an account's currently accessible history or a native WeChat album and choose which articles to save.
 
-Version **0.8.0**. The plugin runs inside Obsidian. End users do not need Python, Node.js, Docker, AI, an MCP server, wechatDownload, or WeChat Read.
+The current version is **0.9.0**. See the [changelog](CHANGELOG.md) for details. The plugin runs inside Obsidian. End users do not need Python, Node.js, Docker, AI, an MCP server, wechatDownload, or WeChat Read.
 
 ### Features
 
@@ -274,7 +279,7 @@ Open the [community plugin page](https://community.obsidian.md/plugins/wechat-hi
 3. Confirm that the folder directly contains `main.js`, `manifest.json`, and `styles.css`.
 4. Restart Obsidian, open **Settings → Community plugins**, and enable **WeChat Official Account Archive**.
 
-You can also download those three files separately from the release. GitHub's source-code archives need to be built before installation. Preserve `data.json`, notes, and attachments when upgrading. If your vault uses a custom configuration directory, use its `plugins` subdirectory.
+You can also download those three files separately from the release. GitHub's source-code archives need to be built before installation. Preserve `data.json`, `import-*.json`, task records, notes and attachments when upgrading. Keep all devices on the same version. Version 0.8.0 and earlier cannot read the new large queues or incremental single-article records. If your vault uses a custom configuration directory, use its `plugins` subdirectory.
 
 Version 0.3.4 updates the display name from WeChat History Archive; the plugin ID, settings format, and storage paths remain unchanged.
 
@@ -294,7 +299,9 @@ Single saves have their own `单篇归档记录.json` and `单篇归档索引.md
 
 Open **批量导入链接**. Paste text or select a UTF-8 TXT or Markdown file up to 32 MiB. **离线解析** extracts public article URLs, strips session fields, deduplicates entries and checks local records. Unresolved short URLs are labelled separately. The preview uses no network requests.
 
-Review the checked links across all pages, choose a batch size and confirm. Articles go into each account’s single-article task. This workflow skips history and WeChat cache discovery. Different URLs can resolve to the same article only when the page or a local record provides its identity. After confirmation the plugin stores the remaining public URLs and destination folder in its settings. Use **继续上次导入** to review unfinished links after restarting or **清除待导入列表** to clear the queue.
+Review the checked links across all pages, choose a batch size and confirm. Articles go into each account’s single-article task. This workflow skips history and WeChat cache discovery. Different URLs can resolve to the same article only when the page or a local record provides its identity. Before each batch the plugin checks local notes for the confirmed items again. Skipped items leave their slots empty. Use **继续上次导入** to review unfinished links, including short links whose account could not be identified. Confirm manually to continue. **清除待导入列表** clears only the queue.
+
+Small queues stay in the settings. At 500 links or above 32 KiB of serialized URLs, sanitized public links go into an `import-*.json` file in the plugin directory. Settings retain the file reference, checksum, destination and cursor. The file can include completed URLs until the queue is finished, replaced or cleared. The plugin removes only a verified queue file. Large legacy queues migrate on load.
 
 #### Archive account history
 
@@ -328,7 +335,7 @@ Verification or a rate limit stops the whole batch. Complete any verification in
 
 #### Check archive integrity
 
-**检查归档** reads Markdown notes in the account folder and its regular subfolders, checks the YAML `article_id` and verifies local image references using the plugin's filename format. It identifies renamed notes even without the original filename suffix. Keep the YAML ID and the note in the same account folder. The check reports missing notes, duplicates, source conflicts, unreadable files and missing attachments. It flags potentially empty bodies and suspect or unreadable image headers for review. Header checks cannot catch all damage. Use **打开** to open a verified note or **查看副本** to inspect copies individually.
+**检查归档** reads Markdown notes in the account folder and its regular subfolders, checks the YAML `article_id` and verifies local image references using the plugin's filename format. It identifies renamed notes even without the original filename suffix. Keep the YAML ID and the note in the same account folder. The check reports missing notes, duplicates, source conflicts, unreadable files and missing attachments. It flags potentially empty bodies and suspect or unreadable image headers for review. Each check reads the notes and verifies attachment presence. In the same session **检查归档** can reuse header results for unchanged images. Use **完整检查** after restoring a backup or if file timestamps might be misleading. It reads the image headers again. Header checks cannot catch all damage. Use **打开** to open a verified note or **查看副本** to inspect copies individually.
 
 Use the status filter to review issues. Checking is offline and read-only. Select **预览修复** and confirm to write the task record and update the generated index. This leaves notes and attachments untouched. Review duplicate notes and conflicts manually. Missing notes can be selected and saved again.
 
@@ -352,7 +359,7 @@ Pagination preserves album order and checks the reported count when available. I
 
 #### Storage and settings
 
-The default vault-relative folder is `公众号归档`. Each account has a subfolder containing its index, progress JSON, notes, and an `附件` image folder. Catalogs with at least 500 articles use a companion `.勾选.json` file for selection changes. A `.刷新中.json` file holds a staged refresh. Keep these and the companion .进度.json file with the task record when backing up or syncing. With 5,000 or more articles, batch saves and image repairs write progress changes, periodically compacted into the full record. The panel remains current. Confirm **更新索引** to update the Markdown snapshot on demand. An empty incremental check leaves the main record and index unchanged.
+The default vault-relative folder is `公众号归档`. Each account has a subfolder containing its index, progress JSON, notes, and an `附件` image folder. Catalogs with at least 500 articles use a companion `.勾选.json` file for selection changes. A `.刷新中.json` file holds a staged refresh. Keep these and the companion .进度.json file with the task record when backing up or syncing. With 5,000 or more articles, batch saves, image repairs and single-article or link imports write incremental changes. Keep `单篇归档记录.进度.json` with its base record. It can contain new articles. The plugin periodically merges progress into the base, including when single-article changes exceed 96 KiB. The panel remains current. Confirm **更新索引** to update the Markdown snapshot on demand. An empty incremental check leaves the main record and index unchanged.
 
 Write personal annotations outside the generated block, for example under **我的批注**. The plugin verifies the generated section before replacement and preserves conflicting files. Migration verifies legacy output against the saved task. Migration and manual rebuilds back up changed indexes with a timestamped .bak filename in the same folder. If the plugin reports a conflict, move your edited copy to a safe location before checking the archive and rebuilding the index.
 
@@ -396,7 +403,9 @@ On Mac, only Chromium Simple Cache v5 URL keys are read, not response bodies. Un
 
 This reuses the session of an account page the user has already opened. The plugin does not modify these directories. It skips chat databases, login databases, standalone cookie databases, and chat attachment folders. Single-article saving and public-album discovery do not scan these caches.
 
-Session values remain in memory and are not written to settings, notes, or progress records. Pasted URLs are stripped of session and tracking parameters before saving. Old settings are cleaned on load. WeChat article hyperlinks in newly saved text and tables are cleaned as well. Existing notes are preserved unless you explicitly retry images, which can update matching image destinations. Articles, images, public links, and progress are written inside the selected vault folder through Obsidian APIs. Vault sync services synchronize those files according to the user's existing configuration.
+Session values remain in memory and are not written to settings, notes, or progress records. Pasted URLs are stripped of session and tracking parameters before saving. Old settings are cleaned on load. WeChat article hyperlinks in newly saved text and tables are cleaned as well. Existing notes are preserved unless you explicitly retry images, which can update matching image destinations. Articles, images, public links, and progress are written inside the selected vault folder through Obsidian APIs. Import queues and settings live in the plugin directory. Sync services use your existing configuration.
+
+The plugin checks for changes to task records, progress and selections before writing. If another device has updated these files, wait for sync to finish, select **重新载入任务** and review your selection. Reloading discards unsaved panel changes. After an interrupted manual repair, check the archive again and confirm the repair. Avoid simultaneous edits on multiple devices. Changes that have not synced yet are invisible to the local client.
 
 #### Connection retry
 
@@ -418,7 +427,7 @@ The bundled CSS parser resolves error constructors through a static lookup. The 
 - Audio, video, and embedded media retain an original-page link; media downloads and transcription are not supported.
 - Markdown focuses on readability and does not reproduce every WeChat background, font, or layout.
 
-Version 0.8.0 uses synthetic offline data for 50,000- and 100,000-article tests and a simulated Obsidian API. Earlier versions have separate live test records. Full automation against the real Obsidian interface and all account styles has not been completed. This is an independent project, not an official WeChat or Obsidian product.
+Version 0.9.0 uses synthetic offline data for 50,000- and 100,000-article tests and a simulated Obsidian API. Earlier versions have separate live test records. Full automation against the real Obsidian interface and all account styles has not been completed. This is an independent project, not an official WeChat or Obsidian product.
 
 ### Development
 
@@ -429,11 +438,11 @@ npm ci
 npm run check
 ```
 
-Run `npm run benchmark` to exercise 50,000- and 100,000-article directories, list interactions, simulated pagination, conversion, attachment reuse and integrity checks. This uses an in-memory vault and synthetic HTML. Timings exclude real network and disk latency.
+Run `npm run benchmark` to exercise 50,000- and 100,000-article directories, list interactions, simulated pagination, conversion, attachment reuse and integrity checks. Run `npm run benchmark:import` for queue writes, appending five items to an existing single-article task and recovery at both sizes. These scripts use an in-memory vault and synthetic HTML. Timings exclude real network and disk latency.
 
 The build writes `dist/wechat-history-archive/` with runtime libraries bundled into `main.js`.
 
-Release tags must exactly match `manifest.json`, such as `0.8.0`, without a `v` prefix. Attach `main.js`, `manifest.json`, and `styles.css` individually for community installation. The ZIP is also supplied for manual installation.
+Release tags must exactly match `manifest.json`, such as `0.9.0`, without a `v` prefix. Attach `main.js`, `manifest.json`, and `styles.css` individually for community installation. The ZIP is also supplied for manual installation.
 
 ### License and support
 

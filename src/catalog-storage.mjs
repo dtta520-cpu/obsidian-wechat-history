@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { fingerprint, ProbeError } from './core.mjs';
+import { articleIdentity, fingerprint, ProbeError, publicArticleUrl } from './core.mjs';
 
 export const selectionPath = manifest => manifest.replace(/\.json$/, '.勾选.json');
 export const refreshPath = manifest => manifest.replace(/\.json$/, '.刷新中.json');
@@ -96,15 +96,52 @@ export function resumePoint(job) {
 const fields = ['status', 'error', 'retryArticleFrom', 'retryImageFrom', 'interruptedId',
   'unavailableCount', 'indexPending'];
 const PROGRESS = 'wechat-progress-v1';
-export function validProgress(job, data) {
-  return data?.type === PROGRESS && data.biz === job.account.biz && typeof data.base === 'string'
+const SINGLE_PROGRESS = 'wechat-single-progress-v1';
+const supported = (job, data) => data?.type === PROGRESS ||
+  (job.scope?.type === 'single' && data?.type === SINGLE_PROGRESS && Array.isArray(data.articles));
+
+// Older single ledgers have no revision and derive their key from their
+// original article order. Keep that identity until the next full checkpoint.
+export function mergeSingles(job, additions) {
+  if (!additions.size) return;
+  const base = baseKey(job);
+  const articles = job.articles.filter(a => !additions.has(a.id));
+  for (const article of additions.values()) articles.push(article);
+  articles.sort((a, b) => (b.publishedAt || '').localeCompare(a.publishedAt || ''));
+  legacyKeys.set(articles, base);
+  job.articles = articles;
+}
+
+function singleEntries(job, data) {
+  const articles = new Map();
+  if (data.type !== SINGLE_PROGRESS) return articles;
+  for (const row of data.articles) {
+    const { id, title, publishedAt } = row || {};
+    const url = publicArticleUrl(row?.url);
+    const canonical = articleIdentity(url);
+    if (typeof id !== 'string' || typeof title !== 'string' || articles.has(id)
+      || (publishedAt != null && (typeof publishedAt !== 'string' || !Number.isFinite(Date.parse(publishedAt))))
+      || (canonical !== url && canonical !== id)
+      || (id !== url && !id.startsWith(job.account.biz + ':'))
+      || (id === url && canonical !== url)) {
+      throw new ProbeError('INVALID_RECORD', '单篇增量记录的文章标识与目录不符。');
+    }
+    articles.set(id, { id, url, title, publishedAt });
+  }
+  return articles;
+}
+
+export function validProgress(job, data, count = job.articles.length) {
+  return supported(job, data) && data.biz === job.account.biz && typeof data.base === 'string'
     && typeof data.revision === 'string' && Array.isArray(data.results) && data.fields
     && data.choice?.revision === data.revision && data.choice?.biz === job.account.biz
-    && data.choice?.count === job.articles.length && data.choice?.type === 'wechat-selection-v1';
+    && data.choice?.count === count && data.choice?.type === 'wechat-selection-v1';
 }
 
 export function restoreProgress(job, data) {
-  if (!data || (data.type === PROGRESS && data.biz === job.account.biz && data.base !== baseKey(job))) return;
+  if (!data || (supported(job, data) && data.biz === job.account.biz && data.base !== baseKey(job))) return;
+  const articles = supported(job, data) ? singleEntries(job, data) : new Map();
+  mergeSingles(job, articles);
   if (!validProgress(job, data) || data.base !== baseKey(job)
     || data.results.some(r => typeof r?.id !== 'string')
     || (data.emptyCheck && (!Array.isArray(data.emptyCheck.ids) || data.emptyCheck.ids.length))) {
@@ -123,7 +160,7 @@ export function restoreProgress(job, data) {
     job.pendingNewIds ??= job.lastIncrement?.ids ?? [];
     job.lastIncrement = data.emptyCheck;
   }
-  overlays.set(job, { revision: data.revision, changes });
+  overlays.set(job, { revision: data.revision, changes, articles, count: job.articles.length });
   restoreSelection(job, data.choice);
 }
 
@@ -131,6 +168,8 @@ export function prepareProgress(catalog, selected, changedIds) {
   const { job, pendingSelection, resultsById } = catalog;
   const prior = overlays.get(job);
   const changes = new Map(prior?.changes);
+  const articles = new Map(prior?.articles);
+  for (const [id, article] of catalog.additions || []) articles.set(id, article);
   for (const id of changedIds) {
     if (resultsById.has(id)) changes.set(id, resultsById.get(id));
   }
@@ -138,12 +177,16 @@ export function prepareProgress(catalog, selected, changedIds) {
   const record = { type: PROGRESS, biz: job.account.biz, base: baseKey(job), revision,
     choice: { ...selectionRecord(job, selected, pendingSelection), revision },
     results: [...changes.values()], fields: Object.fromEntries(fields.map(k => [k, job[k]])) };
+  if (articles.size) {
+    record.type = SINGLE_PROGRESS;
+    record.articles = [...articles.values()];
+  }
   if (job.lastIncrement?.ids.length === 0) record.emptyCheck = job.lastIncrement;
   const canReplace = current => {
     if (!current) return !prior;
-    if (current.type !== PROGRESS || current.biz !== record.biz || typeof current.base !== 'string') return false;
+    if (!supported(job, current) || current.biz !== record.biz || typeof current.base !== 'string') return false;
     if (current.base !== record.base) return !prior && typeof current.revision === 'string' && Array.isArray(current.results);
-    return validProgress(job, current) && current.revision === prior?.revision;
+    return validProgress(job, current, prior?.count) && current.revision === prior?.revision;
   };
-  return { record, canReplace, commit: () => overlays.set(job, { revision, changes }) };
+  return { record, canReplace, commit: () => overlays.set(job, { revision, changes, articles, count: record.choice.count }) };
 }

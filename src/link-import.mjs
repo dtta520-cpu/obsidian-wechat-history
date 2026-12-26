@@ -26,13 +26,18 @@ export async function parseLinks(input, checkStop = () => {}) {
   const rows = [], seen = new Set();
   let invalid = 0, duplicates = 0;
   const pattern = /(?<![a-z0-9@/.=])https?:\/\/mp\.weixin\.qq\.com\/[^\s<>"'`\\\[\]()，。！？、：；“”‘’（）【】《》]+/gi;
-  let count = 0;
+  let count = 0, last = Date.now();
   // Also accept adjacent links in pasted lists. Leave HTML entities such as
   // "&amp;" intact, and do not split URL-valued query parameters.
   const separated = input.replace(/[,;|](?=https?:\/\/mp\.weixin\.qq\.com\/)/gi, ' ');
   for (const match of separated.matchAll(pattern)) {
     if (++count % 512 === 0) {
-      await new Promise(resolve => setTimeout(resolve, 0));
+      // Yield by elapsed time so a large paste stays cancellable without
+      // paying the browser's timer delay for every 512 fast matches.
+      if (Date.now() - last >= 12) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        last = Date.now();
+      }
       checkStop();
     }
     let row;

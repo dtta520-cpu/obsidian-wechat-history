@@ -79,13 +79,17 @@ export async function planIndex(plugin, catalog, manual = false) {
   return { path, before, text, backup: before !== null && before !== text && (manual || !before.includes(START)) };
 }
 
-export async function commitIndex(vault, plan) {
+export async function commitIndex(vault, plan, verify) {
   const { path, before, text, backup } = plan;
+  await verify();
   if (text === before) return;
   if (before === null) return vault.create(path, text);
   const file = vault.getAbstractFileByPath(path);
   if (!file || file.children) throw conflict();
-  if (backup) await vault.create(path + '.' + Date.now() + '-' + randomUUID().slice(0, 8) + '.bak', before);
+  if (backup) {
+    await vault.create(path + '.' + Date.now() + '-' + randomUUID().slice(0, 8) + '.bak', before);
+    await verify();
+  }
   await vault.process(file, latest => {
     if (latest !== before || file.path !== path) throw conflict();
     return text;

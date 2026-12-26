@@ -1,4 +1,5 @@
 import { batchPlan, batchSizes } from '../src/batch-plan.mjs';
+import { fingerprint } from '../src/core.mjs';
 
 export function optionGroup(parent, label, options, initial, onChange) {
   const group = parent.createDiv({ cls: 'wechat-options', attr: { role: 'group', 'aria-label': label } });
@@ -30,6 +31,7 @@ export class ActionPreview {
     this.el.empty();
     this.catalog = null;
     this.plan = null;
+    this.indexVersion = null;
   }
   show(mode, anchor) {
     this.close();
@@ -74,6 +76,9 @@ export class ActionPreview {
     detail.empty();
     if (mode === 'rebuild') {
       const file = plugin.indexPath(catalog);
+      const { vault } = plugin.app;
+      const current = vault.getAbstractFileByPath(file);
+      this.indexVersion = current ? vault.read(current).then(fingerprint, () => false) : Promise.resolve(null);
       summary.setText((catalog.audit?.message || `将同步 ${catalog.job.articles.length} 篇的最新归档状态。`)
         + ' 仅更新归档记录和索引的自动区域。有变化时先在原目录备份现有索引为 .bak。保留所有笔记、批注、重复文件和附件。');
       detail.createEl('p', { text: file });
@@ -94,9 +99,9 @@ export class ActionPreview {
   start() {
     this.sync();
     if (!this.catalog || this.confirm.disabled) return;
-    const { plan, mode, limit, plugin } = this;
+    const { plan, mode, limit, plugin, indexVersion } = this;
     this.close();
-    if (mode === 'rebuild') return plugin.rebuildIndex();
+    if (mode === 'rebuild') return plugin.rebuildIndex(indexVersion);
     const options = { ids: new Set(plan.batch.map(a => a.id)), limit, next: plan.next };
     if (mode === 'images') return plugin.retryImages(options);
     return plugin.saveSelected({ ...options, retryFailed: mode === 'retry' });

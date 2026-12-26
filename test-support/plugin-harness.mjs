@@ -26,6 +26,8 @@ export async function pluginHarness({ settings = {}, initialFiles = new Map(), p
   const files = new Map(initialFiles); const writes = []; const requested = []; const clipboardWrites = [];
   let savedSettings = structuredClone(settings); let createdLeaves = 0; let revealed = 0; let layoutReady;
   class Plugin {
+    manifest = { id: 'wechat-history-archive', dir: '.obsidian/plugins/wechat-history-archive' };
+    registerEvent() {}
     async loadData() { return structuredClone(savedSettings); }
     async saveData(data) { savedSettings = JSON.parse(JSON.stringify(data)); }
     registerView(type, callback) { registered.push(['view', type, callback]); }
@@ -79,10 +81,19 @@ export async function pluginHarness({ settings = {}, initialFiles = new Map(), p
   }, Buffer, URL, URLSearchParams, AbortSignal, TextDecoder, setTimeout, clearTimeout, setInterval, clearInterval, process, console,
     navigator: { clipboard: { writeText: async value => { clipboardWrites.push(value); } } } };
   vm.runInNewContext(await fs.readFile(new URL('../dist/wechat-history-archive/main.js', import.meta.url), 'utf8'), context);
+  const events = new Map();
   const vault = {
+    on(event, fn) { events.set(event, fn); },
+    trigger(event, ...args) { events.get(event)?.(...args); },
+    adapter: {
+      async exists(path) { return files.has(path); },
+      async read(path) { assert.ok(files.has(path)); return files.get(path); },
+      async write(path, text) { files.set(path, text); writes.push(path); },
+      async remove(path) { assert.ok(files.has(path)); files.delete(path); writes.push(path); },
+    },
     getAbstractFileByPath: path => files.has(path) ? { path, ...(files.get(path) === null ? {
       children: [...files.keys()].filter(child => child.startsWith(path + '/') && !child.slice(path.length + 1).includes('/')).map(child => ({ path: child })),
-    } : {}) } : null,
+    } : typeof files.get(path) === 'string' ? {} : { stat: { size: files.get(path).byteLength, mtime: 1000 } }) } : null,
     async read(file) { assert(files.has(file.path)); return files.get(file.path); },
     async createFolder(path) { assert(!files.has(path)); files.set(path, null); writes.push(path); },
     async create(path, content) { assert(!files.has(path), `Overwriting ${path}`); files.set(path, content); writes.push(path); },

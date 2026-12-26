@@ -1,5 +1,6 @@
 import { Notice } from 'obsidian';
 import { previewLinks, importBatch } from './link-import.mjs';
+import { queueCount, saveQueue } from './import-queue.mjs';
 import { optionGroup, limitOptions } from './preview.mjs';
 import { IMPORT_BYTES } from '../src/link-import.mjs';
 
@@ -48,15 +49,19 @@ export class LinkPanel {
     this.parse = source.createEl('button', { text: '离线解析', cls: 'mod-cta' });
     this.parse.onclick = () => this.analyze(this.input.value);
     this.resume = source.createEl('button', { text: '继续上次导入' });
-    this.resume.onclick = () => this.analyze(this.plugin.settings.importQueue?.urls.join('\n') || '');
+    this.resume.onclick = async () => {
+      const queue = this.plugin.settings.importQueue;
+      if (this.plugin.running || !queue || queue.root !== this.plugin.settings.outputFolder) return;
+      await this.analyze('', queue);
+    };
     this.forget = source.createEl('button', { text: '清除待导入列表' });
     this.forget.onclick = async () => {
       if (this.plugin.running) return;
-      delete this.plugin.settings.importQueue;
-      await this.plugin.saveSettings();
+      try { await saveQueue(this.plugin, this.plugin.settings.outputFolder, []); }
+      catch (error) { this.plugin.update(this.plugin.friendlyError(error)); return; }
       this.data = null; this.refresh();
     };
-    el.createEl('p', { cls: 'wechat-caveat', text: '仅解析手动粘贴或选择的文本。确认后会把待处理的公开链接保存在插件设置中，按公众号写入单篇归档。不会拉取历史目录。' });
+    el.createEl('p', { cls: 'wechat-caveat', text: '确认后将公开链接保存在插件目录，大列表单独存放。每批请求前再次核对本地笔记，按公众号写入单篇归档。不会拉取历史目录。' });
     this.result = el.createDiv();
     this.summary = this.result.createDiv({ cls: 'wechat-plan-summary', attr: { 'aria-live': 'polite' } });
     const nav = this.result.createDiv({ cls: 'wechat-options' });
@@ -80,11 +85,11 @@ export class LinkPanel {
       this.view.refreshTasks();
     };
   }
-  async analyze(text) {
+  async analyze(text, queue) {
     if (this.plugin.running) return;
     this.data = null;
     try {
-      this.data = await previewLinks(this.plugin, text);
+      this.data = await previewLinks(this.plugin, text, queue);
       this.input.value = '';
       this.page = 0; this.selectAll();
     } catch (error) { this.plugin.update(this.plugin.friendlyError(error)); }
@@ -96,7 +101,7 @@ export class LinkPanel {
   refresh() {
     const { running, settings } = this.plugin;
     const queue = settings.importQueue;
-    this.toggle.setText(queue ? `批量导入（待处理 ${queue.urls.length}）` : '批量导入链接');
+    this.toggle.setText(queue ? `批量导入（待处理 ${queueCount(queue)}）` : '批量导入链接');
     this.toggle.disabled = running;
     this.input.disabled = this.file.disabled = this.chooseFile.disabled = this.parse.disabled = running;
     this.forget.hidden = !queue;
