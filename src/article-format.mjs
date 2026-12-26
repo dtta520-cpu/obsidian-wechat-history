@@ -97,6 +97,7 @@ export async function formatArticle({ html, article, account, saveImage, stop = 
   content.querySelectorAll('script,style,link,meta,form,input,button').forEach(element => element.remove());
   cleanArticleLinks(content);
   const warnings = [...(shared?.warnings || [])]; let imagesSaved = 0;
+  const failedImageIds = new Set();
   for (const element of content.querySelectorAll('iframe,video,audio')) {
     const paragraph = document.createElement('p');
     paragraph.textContent = '[此处包含音视频或嵌入内容，请通过原文链接查看]'; element.replaceWith(paragraph);
@@ -114,7 +115,11 @@ export async function formatArticle({ html, article, account, saveImage, stop = 
     } catch (error) {
       if (error.code === 'CANCELLED') throw error;
       warnings.push(error.code || 'IMAGE_FAILED');
-      try { img.setAttribute('src', imageUrl(source).href); }
+      try {
+        const remote = imageUrl(source).href;
+        img.setAttribute('src', remote);
+        if (saveImage) failedImageIds.add(imageReferenceId(remote));
+      }
       catch { const span = document.createElement('span'); span.textContent = '[图片未归档]'; img.replaceWith(span); }
     }
   }
@@ -136,5 +141,9 @@ export async function formatArticle({ html, article, account, saveImage, stop = 
     published: article.publishedAt, article_id: article.id, archived_at: new Date().toISOString(), archive_format: 'reading-v2' };
   const header = '---\n' + Object.entries(frontmatter).map(([key, value]) => `${key}: ${JSON.stringify(value ?? '')}`).join('\n') + '\n---\n';
   return { markdown: header + `\n# ${frontmatter.title}\n\n` + body + `\n\n---\n[查看微信原文](${frontmatter.source})\n`,
-    imagesSaved, warnings: [...new Set(warnings)], textLength: content.textContent.trim().length, layout };
+    imagesSaved, failedImageIds: [...failedImageIds], warnings: [...new Set(warnings)], textLength: content.textContent.trim().length, layout };
+}
+
+export function imageReferenceId(url) {
+  return fingerprint(url.replace(/\(/g, '%28').replace(/\)/g, '%29'));
 }

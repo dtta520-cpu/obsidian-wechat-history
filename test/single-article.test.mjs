@@ -82,6 +82,7 @@ test('single save preserves full-history files and unrelated selected articles',
   assert.equal(harness.files.get(historyRecord), history); assert.equal(harness.files.get(historyIndex), '已有完整历史索引');
   assert.equal(harness.settings.lastCatalog, historyRecord);
   assert(harness.plugin.savedIds.has(article.id)); assert.deepEqual([...harness.plugin.selected], [other.id]);
+  assert.equal(harness.plugin.catalog.resultsById.get(article.id).imagesSaved, 1);
   const modified = { ...article, title: '目录里的不同标题', publishedAt: null };
   const later = await pluginHarness({ settings: { ...harness.settings, articleUrl: short }, initialFiles: new Map([...harness.files, [historyRecord,
     JSON.stringify({ account: { biz: 'TESTBIZ==', nickname: '测试公众号' }, source: short, articles: [modified], results: [], endpointExhausted: true })]]) });

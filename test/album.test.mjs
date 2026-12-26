@@ -70,7 +70,9 @@ test('group directory uses no history cache, keeps the full-history ledger, and 
   const outside = parseAlbumPage(payload([entry(999)], '0', 1), target).articles[0];
   const member = parseAlbumPage(payload([entry(9)], '0', 1), target).articles[0];
   const existingNote = `---\narticle_id: ${JSON.stringify(member.id)}\n---\n用户改过的笔记`;
-  const historyJob = JSON.stringify({ account: { biz }, articles: [outside], results: [], endpointExhausted: true });
+  const failed = parseAlbumPage(payload([entry(3)], '0', 1), target).articles[0];
+  const historyJob = JSON.stringify({ account: { biz }, articles: [outside, failed],
+    results: [{ id: failed.id, status: 'failed', code: 'BODY_UNAVAILABLE' }], endpointExhausted: true });
   const files = new Map([['公众号归档', null], [base, null], [historyManifest, historyJob], [`${base}/${noteName(member)}`, existingNote]]);
   const harness = await pluginHarness({ settings: { articleUrl: link, downloadImages: false }, initialFiles: files });
   let requests = 0;
@@ -83,6 +85,7 @@ test('group directory uses no history cache, keeps the full-history ledger, and 
   assert.equal(harness.plugin.catalog.job.scope.title, '测试合集'); assert.equal(harness.plugin.selected.size, 0);
   assert.equal(harness.files.get(historyManifest), historyJob); assert(!harness.writes.includes(historyManifest));
   assert.equal(harness.plugin.articleState(member), '已保存');
+  assert.equal(harness.plugin.articleState(failed), '未保存');
   assert.match(harness.files.get(harness.plugin.lastIndex), /仅包含本合集/);
   assert.match(harness.files.get(harness.plugin.lastIndex), /已保存文字 \*\*1 条\*\*/);
   assert(!harness.plugin.catalog.job.articles.some(item => item.id === outside.id));

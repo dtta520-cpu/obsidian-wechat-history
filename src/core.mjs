@@ -360,10 +360,12 @@ export async function enumerateHistory({ firstPage, fetchPage, onPage = async ()
     const emptyEnd = page.messageCount === 0 && page.canContinue === false;
     // Missing/contradictory pagination metadata is uncertainty, never success.
     const endpointEnd = emptyEnd || (page.messageCount > 0 && page.canContinue === false && page.nextOffset === null);
-    await onPage({ articles: [...articles.values()], evidence, pages, unresolved, endpointEnd });
+    const action = await onPage({ articles: [...articles.values()], evidence, pages, unresolved, endpointEnd });
     if (endpointEnd) return { articles: [...articles.values()], pages, unresolved, endpointEnd: true,
       coverage: 'ENDPOINT_EXHAUSTED_UNVERIFIED', endReason: emptyEnd ? 'explicit_empty_end' : 'explicit_nonadvancing_end' };
     if (page.messageCount === 0 || page.nextOffset === null) throw new ProbeError('PAGINATION_UNCERTAIN', '接口分页信号矛盾，不能认定已拉完。');
+    if (action?.stopAtKnownPage) return { articles: [...articles.values()], pages, unresolved, endpointEnd: false,
+      coverage: 'RECENT_ONLY', endReason: 'known_page' };
     if (n + 1 >= maxPages) throw new ProbeError('PAGE_LIMIT', '已达到分页上限，任务仍不完整。');
     page = await fetchPage(page.nextOffset);
   }

@@ -84,6 +84,11 @@ export async function pluginHarness({ settings = {}, initialFiles = new Map(), p
     async createFolder(path) { assert(!files.has(path)); files.set(path, null); writes.push(path); },
     async create(path, content) { assert(!files.has(path), `Overwriting ${path}`); files.set(path, content); writes.push(path); },
     async modify(file, content) { assert(files.has(file.path)); files.set(file.path, content); writes.push(file.path); },
+    async process(file, update) {
+      const text = update(await this.read(file));
+      await this.modify(file, text);
+      return text;
+    },
     async createBinary(path, content) { assert(!files.has(path)); files.set(path, content); writes.push(path); },
   };
   const app = { vault, workspace: {
