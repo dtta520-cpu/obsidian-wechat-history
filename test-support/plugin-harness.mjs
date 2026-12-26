@@ -56,6 +56,16 @@ export async function pluginHarness({ settings = {}, initialFiles = new Map(), p
     }
   }
   const api = { Plugin, ItemView, Setting, PluginSettingTab: class {}, Notice: class { constructor(message) { notices.push(message); } },
+    // Model the Obsidian frontmatter APIs for the scalar article IDs in fixtures.
+    getFrontMatterInfo(text) {
+      const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+      return { exists: Boolean(match), frontmatter: match?.[1] || '' };
+    },
+    parseYaml(text) {
+      const id = text.match(/^article_id:[ \t]+(.+)$/m)?.[1].trim();
+      if (!id) return {};
+      return { article_id: id.startsWith('"') ? JSON.parse(id) : id.replace(/^'(.*)'$/, '$1') };
+    },
     normalizePath: value => value.replace(/\\/g, '/'), Platform: { isWin: platform === 'win32', isMacOS: platform === 'darwin', isDesktop: platform !== 'mobile' },
     addIcon: (id, svg) => icons.set(id, svg), setIcon: (element, id) => { assert(icons.has(id)); element.setAttribute('data-icon', id); },
   };

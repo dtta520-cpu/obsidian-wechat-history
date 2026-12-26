@@ -65,3 +65,50 @@ test('Chinese emphasis beside punctuation uses markup that does not become liter
   const result = await format('<div id="js_content"><p>前文。<strong>重点。</strong>后文。<em>储蓄、稳健和投资。</em>下一句。</p></div>');
   assert.match(result.markdown, /前文。<strong>重点。<\/strong>后文。<em>储蓄、稳健和投资。<\/em>下一句。/);
 });
+
+test('page metadata mismatches fail before saving any media', async () => {
+  const body = '<div id="js_content">正文<img data-src="https://mmbiz.qpic.cn/test/0"></div>';
+  let downloads = 0;
+  for (const [metadata, code] of [
+    ['<script>var biz="OTHERBIZ==";</script>', 'ACCOUNT_MISMATCH'],
+    ['<script>var mid="999";</script>', 'ARTICLE_MISMATCH'],
+    ['<script>var idx="2";</script>', 'ARTICLE_MISMATCH'],
+    ['<link rel="canonical" href="https://mp.weixin.qq.com/s?__biz=TESTBIZ%3D%3D&amp;mid=999&amp;idx=1">', 'ARTICLE_MISMATCH'],
+  ]) {
+    await assert.rejects(format(metadata + body, { saveImage: async () => { downloads++; } }), { code });
+  }
+  assert.equal(downloads, 0);
+});
+
+test('empty template content fails, while brief text and valid image posts remain usable', async () => {
+  for (const content of ['<style>p{color:blue}</style>', '<span>\u200b</span>', '<img src="invalid">', '<img>']) {
+    await assert.rejects(format('<div id="js_content">' + content + '</div>'), { code: 'BODY_UNAVAILABLE' });
+  }
+  assert.match((await format('<div id="js_content">好</div>')).markdown, /好/);
+});
+
+test('article links inside tables, relative links and URL labels are cleaned without changing external targets', async () => {
+  const url = 'https://mp.weixin.qq.com/s?__biz=TESTBIZ%3D%3D&amp;mid=987&amp;idx=2&amp;sn=abc&amp;key=FAKE_KEY';
+  const { markdown } = await format(`<div id="js_content">
+    <table><tr><td><a href="${url}">相关阅读</a></td></tr></table>
+    <a href="${url}" title="${url}">${url}</a>
+    <a href="/s/abc?pass_ticket=FAKE_TICKET">短文</a>
+    <a href="https://example.com/a?key=public">普通链接</a>
+  </div>`);
+  assert.match(markdown, /相关阅读/);
+  assert.match(markdown, /mid=987&idx=2&sn=abc/);
+  assert.match(markdown, /https:\/\/mp\.weixin\.qq\.com\/s\/abc/);
+  assert.match(markdown, /https:\/\/example\.com\/a\?key=public/);
+  assert.doesNotMatch(markdown, /FAKE_/);
+});
+
+test('filenames stay well-formed at article and album cutoffs, including multi-byte titles', () => {
+  for (const length of [70, 80]) {
+    for (const title of ['x'.repeat(length - 1) + '🚀', '文'.repeat(length) + '🚀', '🚀'.repeat(length), 'a\ud800b']) {
+      const safe = safeName(title, length);
+      assert.ok(safe.isWellFormed());
+      assert.ok(safe.length <= length);
+      assert.ok(Buffer.byteLength(noteName({ ...article, title })) <= 255);
+    }
+  }
+});

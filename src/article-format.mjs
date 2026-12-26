@@ -2,10 +2,19 @@ import { parseHTML } from 'linkedom';
 import TurndownService from 'turndown';
 import { fingerprint, parseArticle, ProbeError, publicArticleUrl, wait } from './core.mjs';
 import { sharedContent } from './share-content.mjs';
+import { pageIdentity } from './single-article.mjs';
 import { prepareReadingLayout, addReadingRules, tidyMarkdown } from './reading-layout.mjs';
 
 export function safeName(value, maxLength = 80) {
-  const name = String(value).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/g, '').trim().slice(0, maxLength) || '未命名';
+  const clean = String(value).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[\ud800-\udfff]/gu, '�').trim();
+  // Leave room for the date, fingerprint and extension on byte-limited filesystems.
+  let name = '', bytes = 0;
+  for (const char of clean) {
+    bytes += Buffer.byteLength(char);
+    if (name.length + char.length > maxLength || bytes > 220) break;
+    name += char;
+  }
+  name = name.replace(/[. ]+$/g, '') || '未命名';
   return /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(name) ? `_${name}` : name;
 }
 
@@ -53,6 +62,22 @@ export class ImageClient {
   }
 }
 
+function cleanArticleLinks(content) {
+  for (const anchor of content.querySelectorAll('a[href]')) {
+    const raw = anchor.getAttribute('href').trim();
+    let link;
+    try { link = new URL(raw, 'https://mp.weixin.qq.com/'); } catch { continue; }
+    if (link.hostname !== 'mp.weixin.qq.com' || !/^\/s(?:\/|$)/.test(link.pathname)) continue;
+    let clean;
+    try { clean = publicArticleUrl(link.href); }
+    catch { anchor.removeAttribute('href'); }
+    if (clean) anchor.setAttribute('href', clean);
+    // WeChat sometimes displays the full target as the link label.
+    if (anchor.textContent.trim() === raw) anchor.textContent = clean || '微信文章';
+    if (anchor.getAttribute('title')?.includes(raw)) anchor.removeAttribute('title');
+  }
+}
+
 export async function formatArticle({ html, article, account, saveImage, stop = () => false }) {
   const metadata = parseArticle(html, article.url);
   if (metadata.biz !== account.biz) throw new ProbeError('ACCOUNT_MISMATCH', '正文公众号与任务目标不符。');
@@ -64,7 +89,13 @@ export async function formatArticle({ html, article, account, saveImage, stop = 
   const shared = !content ? sharedContent(document, article) : null;
   content ||= shared?.content;
   if (!content || !content.textContent.trim() && !content.querySelector('img')) throw new ProbeError('BODY_UNAVAILABLE', '没有取得可归档的文章正文。');
+  const identity = pageIdentity(document, metadata);
+  // Some catalogs only have the public short URL. The page may resolve it to a long ID.
+  if (article.id !== metadata.source && identity.id !== article.id) {
+    throw new ProbeError('ARTICLE_MISMATCH', '正文与目录中的文章标识不一致，已停止保存。');
+  }
   content.querySelectorAll('script,style,link,meta,form,input,button').forEach(element => element.remove());
+  cleanArticleLinks(content);
   const warnings = [...(shared?.warnings || [])]; let imagesSaved = 0;
   for (const element of content.querySelectorAll('iframe,video,audio')) {
     const paragraph = document.createElement('p');
@@ -72,6 +103,7 @@ export async function formatArticle({ html, article, account, saveImage, stop = 
     warnings.push('EMBEDDED_MEDIA_ORIGINAL_ONLY');
   }
   const layout = prepareReadingLayout(content);
+  const hasText = Boolean(content.textContent.replace(/[\s\u200b\ufeff]/g, ''));
   for (const img of content.querySelectorAll('img')) {
     if (stop()) throw new ProbeError('CANCELLED', '用户已停止任务。');
     const source = img.getAttribute('data-src') || img.getAttribute('data-original') || img.getAttribute('src');
@@ -96,6 +128,9 @@ export async function formatArticle({ html, article, account, saveImage, stop = 
     return '\n\n' + [line(rows[0]), line(Array(width).fill('---')), ...rows.slice(1).map(line)].join('\n') + '\n\n';
   } });
   const body = tidyMarkdown(service.turndown(content));
+  if (!body.trim() || (!hasText && !content.querySelector('img[src]'))) {
+    throw new ProbeError('BODY_UNAVAILABLE', '清理后没有可归档的正文或图片。');
+  }
   if (body.trim().length < 20) warnings.push('SHORT_BODY_REVIEW');
   const frontmatter = { title: article.title || metadata.title, wechat_account: account.nickname, source: publicArticleUrl(article.url),
     published: article.publishedAt, article_id: article.id, archived_at: new Date().toISOString(), archive_format: 'reading-v2' };

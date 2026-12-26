@@ -26,7 +26,10 @@ export function archiveIndex(job) {
     ...articles.map(article => {
       const item = results.get(article.id);
       const available = item && ['saved', 'existing'].includes(item.status);
-      const target = available ? encodeURIComponent(item.file || noteName(article)).replace(/\(/g, '%28').replace(/\)/g, '%29') : article.url;
+      const file = available && (item.file || noteName(article));
+      // A legacy path truncated inside an emoji must not break the entire index.
+      const target = file && !/[\ud800-\udfff]/u.test(file)
+        ? encodeURIComponent(file).replace(/\(/g, '%28').replace(/\)/g, '%29') : article.url;
       const suffix = available ? item.warnings?.includes('AUDIO_ORIGINAL_ONLY') ? ' — 音频介绍，收听请打开原文' : '' : item?.code === 'ARTICLE_PRIVATE' ? ' — 作者隐私设置限制，仅保留原文入口' : !item || item.status === 'missing' ? ' — 未保存，可在归档面板勾选' : ' — 正文待补齐';
       return `- ${localDate(article.publishedAt)} [${escape(article.title)}](${target})${suffix}`;
     }), '',

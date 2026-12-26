@@ -20,6 +20,13 @@ export function singleArticle(html, input) {
   const source = publicArticleUrl(input);
   const account = parseArticle(html, source);
   const { document } = parseHTML(html);
+  const { id, publishedAt } = pageIdentity(document, account);
+  account.nickname ||= account.biz;
+  return { account, article: { id, url: source, title: account.title || '未命名文章', publishedAt } };
+}
+
+export function pageIdentity(document, account) {
+  const source = account.source;
   const links = [...document.querySelectorAll('link[rel="canonical"],meta[property="og:url"]')]
     .map(node => node.getAttribute('href') || node.getAttribute('content')).filter(Boolean);
   const values = {};
@@ -42,13 +49,18 @@ export function singleArticle(html, input) {
   if (values.msg_link) links.push(values.msg_link);
   const mid = values.mid || values.appmsgid;
   const idx = values.idx || values.itemidx;
+  const params = new URL(source).searchParams;
+  if (params.has('mid') && (
+    (/^\d{1,20}$/.test(mid || '') && mid !== '0' && mid !== params.get('mid')) ||
+    (/^\d{1,3}$/.test(idx || '') && Number(idx) > 0 && idx !== (params.get('idx') || '1'))
+  )) throw new ProbeError('ARTICLE_MISMATCH', '文章页面与链接中的文章标识不一致，已停止保存。');
   if (/^\d{1,20}$/.test(mid || '') && /^\d{1,3}$/.test(idx || '') && Number(idx) > 0) {
     const url = new URL('https://mp.weixin.qq.com/s');
     url.search = new URLSearchParams({ __biz: account.biz, mid, idx });
     if (/^[a-f\d]{32}$/i.test(values.sn || '')) url.searchParams.set('sn', values.sn);
     links.push(url.href);
   }
-  let identity = new URL(source).searchParams.get('mid') ? articleIdentity(source) : null;
+  let identity = params.get('mid') ? articleIdentity(source) : null;
   for (const link of links) {
     let canonical;
     try { canonical = publicArticleUrl(entities(link)); } catch { continue; }
@@ -62,8 +74,6 @@ export function singleArticle(html, input) {
   }
   const seconds = Number(values.ct || account.publishedAt);
   const date = new Date(seconds * 1000);
-  account.nickname ||= account.biz;
-  return { account, article: { id: identity || articleIdentity(source), url: source,
-    title: account.title || '未命名文章',
-    publishedAt: seconds > 0 && Number.isFinite(date.getTime()) ? date.toISOString() : null } };
+  return { id: identity || articleIdentity(source),
+    publishedAt: seconds > 0 && Number.isFinite(date.getTime()) ? date.toISOString() : null };
 }

@@ -1,4 +1,4 @@
-import { Plugin, ItemView, PluginSettingTab, Setting, Notice, normalizePath, Platform, addIcon, setIcon } from 'obsidian';
+import { Plugin, ItemView, PluginSettingTab, Setting, Notice, normalizePath, Platform, addIcon, setIcon, getFrontMatterInfo, parseYaml } from 'obsidian';
 import { WechatHttp, HistoryProvider, ProbeError, parseArticle, historyHome, enumerateHistory, fingerprint } from '../src/core.mjs';
 import { discoverCaches, scanCaches } from '../src/cache.mjs';
 import { inspectTargetCache } from '../src/chromium-cache.mjs';
@@ -12,6 +12,28 @@ const VIEW = 'wechat-history-archive-view';
 const ICON = 'wechat-history-archive';
 const ICON_SVG = '<g fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M82 43V25a11 11 0 0 0-11-11H25a11 11 0 0 0-11 11v37a11 11 0 0 0 11 11h3v13l18-13h10"/><path d="M29 32h33M29 47h20M75 56v30m-10-10 10 10 10-10"/></g>';
 const DEFAULTS = { articleUrl: '', outputFolder: '公众号归档', downloadImages: true };
+const NOTE_SUFFIX = /\[[0-9a-f]{10}\]\.md$/;
+const CHECKPOINT_CHANGES = 50;
+const CHECKPOINT_MS = 30_000;
+
+function noteArticleId(text) {
+  const { exists, frontmatter } = getFrontMatterInfo(text);
+  // Also accept a legacy one-line ID record, never a match buried in the body.
+  if (!exists && !/^article_id:[ \t]+[^\r\n]+$/.test(text.trim())) return null;
+  try { return parseYaml(exists ? frontmatter : text)?.article_id; }
+  catch { return null; }
+}
+
+function indexNotes(files) {
+  const bySuffix = new Map();
+  for (const file of files) {
+    const suffix = file.path.match(NOTE_SUFFIX)?.[0];
+    if (!suffix) continue;
+    if (!bySuffix.has(suffix)) bySuffix.set(suffix, []);
+    bySuffix.get(suffix).push(file.path);
+  }
+  return bySuffix;
+}
 
 function settingsForStorage(settings) {
   let articleUrl = '';
@@ -103,21 +125,26 @@ export default class WechatArchivePlugin extends Plugin {
   accountFiles(base) {
     return this.app.vault.getAbstractFileByPath(base)?.children || [];
   }
-  async findExistingArticle(base, article, strict = true) {
+  async findExistingArticle(base, article, strict = true, lookup = {}) {
     const filename = noteName(article);
     const expected = this.app.vault.getAbstractFileByPath(`${base}/${filename}`);
-    const suffix = `[${fingerprint(article.id).slice(0, 10)}].md`;
-    const candidates = [expected, ...this.accountFiles(base).filter(file => file.path.endsWith(suffix) && file.path !== expected?.path)].filter(Boolean);
-    for (const file of candidates) {
-      const content = await this.app.vault.read(file);
-      if (content.slice(0, 3000).includes(`article_id: ${JSON.stringify(article.id)}`)) return file.path.slice(base.length + 1);
-      if (strict && file === expected) throw new ProbeError('FILE_CONFLICT', '目标文件已存在且来源不同，已停止以避免覆盖。');
+    if (expected) {
+      if (noteArticleId(await this.app.vault.read(expected)) === article.id) return filename;
+      if (strict) throw new ProbeError('FILE_CONFLICT', `文件「${filename}」来源不符，已保留原文件。`);
+    }
+    // Only scan the folder when the title/date changed or the note is missing.
+    lookup.bySuffix ??= indexNotes(this.accountFiles(base));
+    const suffix = filename.match(NOTE_SUFFIX)?.[0];
+    for (const path of lookup.bySuffix.get(suffix) || []) {
+      if (path === expected?.path) continue;
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (file && noteArticleId(await this.app.vault.read(file)) === article.id) return path.slice(base.length + 1);
     }
     return null;
   }
-  async saveArticleFile({ article, account, base, http, images, downloadImages, html }) {
+  async saveArticleFile({ article, account, base, http, images, downloadImages, html, lookup }) {
     this.checkStop();
-    const existing = await this.findExistingArticle(base, article);
+    const existing = await this.findExistingArticle(base, article, true, lookup);
     if (existing) return { id: article.id, status: 'existing', file: existing };
     const body = html ?? (await http.get(article.url)).body;
     this.checkStop();
@@ -168,23 +195,38 @@ export default class WechatArchivePlugin extends Plugin {
   async setCatalog(job, base, manifest, restoreSelection = false) {
     const sameJob = this.catalog?.job === job;
     const knownIds = sameJob ? this.catalogArticleIds : new Set();
-    this.catalog = { job, base, manifest, root: base.slice(0, base.lastIndexOf('/')) };
-    if (!sameJob) this.savedIds = new Set();
+    if (!sameJob) {
+      this.catalog = { job, base, manifest, root: base.slice(0, base.lastIndexOf('/')),
+        lookup: {}, pendingSelection: new Set(job.pendingSelectionIds || []) };
+      this.savedIds = new Set();
+      this.selected = new Set();
+    }
+    // IDs from later pages stay separate from the currently selectable articles.
+    const pending = this.catalog.pendingSelection;
+    if (!sameJob && restoreSelection) {
+      for (const id of job.selection?.ids || []) pending.add(id);
+    }
     const results = new Map(job.results.map(result => [result.id, result]));
+    this.catalog.resultsById = results;
     for (const article of job.articles) {
       if (knownIds.has(article.id)) continue;
-      const filename = await this.findExistingArticle(base, article, false);
-      if (!filename) continue;
+      const filename = await this.findExistingArticle(base, article, false, this.catalog.lookup);
+      const wasSelected = pending.delete(article.id);
+      const prior = results.get(article.id);
+      if (!filename) {
+        if (wasSelected) this.selected.add(article.id);
+        if (['saved', 'existing'].includes(prior?.status)) results.set(article.id, { ...prior, status: 'missing' });
+        continue;
+      }
       this.savedIds.add(article.id);
-      if (!['saved', 'existing'].includes(results.get(article.id)?.status)) results.set(article.id, { id: article.id, status: 'existing', file: filename });
-      else results.set(article.id, { ...results.get(article.id), file: filename });
+      if (!['saved', 'existing'].includes(prior?.status)) results.set(article.id, { id: article.id, status: 'existing', file: filename });
+      else results.set(article.id, { ...prior, file: filename });
     }
-    const articleIds = new Set(job.articles.map(article => article.id));
-    this.catalogArticleIds = articleIds;
-    job.results = [...results.values()].map(result => articleIds.has(result.id) && ['saved', 'existing'].includes(result.status) && !this.savedIds.has(result.id)
-      ? { ...result, status: 'missing' } : result);
-    this.selected = new Set(sameJob ? [...this.selected].filter(id => articleIds.has(id))
-      : restoreSelection ? (job.selection?.ids || []).filter(id => articleIds.has(id) && !this.savedIds.has(id)) : []);
+    this.catalogArticleIds = new Set(job.articles.map(article => article.id));
+    job.results = [...results.values()];
+    if (job.endpointExhausted) pending.clear();
+    if (pending.size) job.pendingSelectionIds = [...pending];
+    else delete job.pendingSelectionIds;
   }
   async restoreCatalog() {
     const manifest = this.settings.lastCatalog || this.lastIndex.replace(/公众号归档索引\.md$/, '归档记录.json');
@@ -205,8 +247,9 @@ export default class WechatArchivePlugin extends Plugin {
   }
   articleState(article) {
     if (this.savedIds.has(article.id)) return '已保存';
-    const result = this.catalog?.job.results.find(item => item.id === article.id);
+    const result = this.catalog?.resultsById.get(article.id);
     if (result?.code === 'ARTICLE_PRIVATE') return '访问受限';
+    if (result?.code === 'FILE_CONFLICT') return '文件来源冲突，已跳过';
     return result?.status === 'failed' ? '保存失败，可重试' : '未保存';
   }
   checkpoint(catalog) {
@@ -229,7 +272,7 @@ export default class WechatArchivePlugin extends Plugin {
   async writeIndex(catalog) {
     const scope = catalog.job.scope;
     this.lastIndex = scope?.type === 'album'
-      ? `${catalog.base}/合集-${safeName(scope.title).slice(0, 70)} [${scope.id}].md`
+      ? `${catalog.base}/合集-${safeName(scope.title, 70)} [${scope.id}].md`
       : scope?.type === 'single' ? `${catalog.base}/单篇归档索引.md`
       : `${catalog.base}/公众号归档索引.md`;
     await this.writeText(this.lastIndex, archiveIndex(catalog.job));
@@ -370,7 +413,7 @@ export default class WechatArchivePlugin extends Plugin {
     if (!Array.isArray(prior.pages) || !prior.pages.length) return null;
     const nextOffset = prior.pages.at(-1)?.nextOffset;
     if (!Number.isInteger(nextOffset) || nextOffset <= 0) return null;
-    return { articles: prior.articles, pages: prior.pages, nextOffset, selection: prior.selection };
+    return { articles: prior.articles, pages: prior.pages, nextOffset };
   }
   async readHistory(account, http, onPage, resume = null) {
     const roots = await discoverCaches();
@@ -414,7 +457,7 @@ export default class WechatArchivePlugin extends Plugin {
     this.fetchingCatalog = true; this.saveAfterFetch = null;
     this.running = true; this.stopping = false; this.logs = []; this.completed = 0; this.total = 0;
     this.clearCatalog();
-    let catalog; let canSaveAfterFetch = false;
+    let catalog; let prior; let canSaveAfterFetch = false;
     try {
       const target = catalogSource(this.settings.articleUrl);
       const source = target.source;
@@ -428,31 +471,38 @@ export default class WechatArchivePlugin extends Plugin {
         firstPage = await albumProvider.page(target);
         account = firstPage.account; scope = firstPage.scope;
       } else {
-        account = retryConnection?.account || parseArticle((await http.get(source)).body, source);
+        account = retryConnection?.account;
+        if (!account) {
+          const seed = singleArticle((await http.get(source)).body, source);
+          account = { ...seed.account, seedId: seed.article.id };
+        }
         scope = { type: 'history' };
       }
       this.checkStop();
       const base = normalizePath(`${root}/${safeName(account.nickname || account.biz)}`);
       const manifest = scope.type === 'album' ? `${base}/合集-${scope.id}-归档记录.json` : `${base}/归档记录.json`;
       await this.ensureFolder(base);
+      await this.checkpointWrites.catch(() => {});
       const accountJob = await this.readJob(`${base}/归档记录.json`);
-      const prior = scope.type === 'album' ? await this.readJob(manifest) : accountJob;
+      prior = scope.type === 'album' ? await this.readJob(manifest) : accountJob;
       if ([prior, accountJob].some(record => record?.account?.biz && record.account.biz !== account.biz)) throw new ProbeError('ACCOUNT_MISMATCH', '保存目录属于另一个同名公众号，请更换目录。');
       const results = new Map([...(accountJob?.results || []), ...(prior?.results || [])].map(result => [result.id, result]));
       const job = { version: 1, account, source, scope, status: 'CONNECTING', startedAt: new Date().toISOString(), articles: [], pages: [],
         results: [...results.values()], endpointExhausted: false, directoryStatus: 'FETCHING', fullHistoryVerified: false, credentialsPersisted: false };
       catalog = { job, base, manifest, root };
       const resume = scope.type === 'history' ? this.historyResume(prior) : null;
-      if (resume) job.selection = resume.selection || { ids: [] };
+      const selected = previous?.selected ?? prior?.selection?.ids ?? [];
+      job.pendingSelectionIds = [...selected, ...(prior?.pendingSelectionIds || [])];
       // Keep an existing directory intact until a new page has actually arrived.
       this.update(scope.type === 'album' ? `正在读取「${scope.title}」的合集目录…` : `正在尝试连接「${account.nickname}」的微信页面；已有连接可直接使用…`);
       const onPage = async state => {
           // A response already in flight when Stop was clicked is still useful.
           // Publish and checkpoint it before honoring cancellation.
-          const firstPublish = this.catalog?.job !== job;
+          // Wait for validation before replacing a previous catalog with an empty one.
+          if (prior && !state.articles.length) { this.checkStop(); return; }
           job.articles = state.articles; job.pages = [...state.pages]; job.unresolved = state.unresolved;
           job.status = 'ENUMERATING'; this.total = state.articles.length;
-          await this.setCatalog(job, base, manifest, Boolean(resume) && firstPublish);
+          await this.setCatalog(job, base, manifest);
           job.selection = { ids: [...this.selected] };
           this.update(this.stopping ? `正在停止拉取，已保留 ${this.total} 篇文章目录。`
             : `已取得 ${this.total} 篇文章，正在继续读取${scope.type === 'album' ? '合集' : '历史'}目录；可边拉取边勾选。`);
@@ -469,8 +519,8 @@ export default class WechatArchivePlugin extends Plugin {
         const ids = new Set(history.articles.map(article => article.id));
         job.results = job.results.filter(result => ids.has(result.id));
       } else {
-        job.seedArticleFound = history.articles.some(article => article.title === account.title || article.url === source);
-        if (!job.seedArticleFound) throw new ProbeError('KNOWN_ARTICLE_MISSING', '历史目录遗漏了你提供的文章，已停止，不能认定目录完整。');
+        job.seedArticleFound = history.articles.some(article => article.id === account.seedId || article.url === source);
+        if (!job.seedArticleFound) throw new ProbeError('KNOWN_ARTICLE_MISSING', '无法在历史目录中核实入口文章的标识，不能认定目录完整。');
       }
       job.endpointExhausted = true; job.directoryStatus = 'COMPLETE'; job.coverage = history.coverage; job.endReason = history.endReason;
       job.status = 'AWAITING_SELECTION';
@@ -504,7 +554,7 @@ export default class WechatArchivePlugin extends Plugin {
             await this.checkpoint(catalog); await this.writeIndex(catalog);
             canSaveAfterFetch = error.code === 'CANCELLED';
             this.update(`${error.code === 'CANCELLED' ? '已停止拉取' : this.friendlyError(error)} 已保留 ${catalog.job.articles.length} 篇部分目录，可勾选保存；目录尚未拉完。`);
-          } else if (!previous) await this.checkpoint(catalog);
+          } else if (!prior && !previous) await this.checkpoint(catalog);
         } catch { this.update('目录已保留在当前面板，但记录写入失败。请检查笔记库是否可写。'); }
       }
       if (!catalog?.job.articles.length) {
@@ -545,43 +595,61 @@ export default class WechatArchivePlugin extends Plugin {
     job.status = 'DOWNLOADING_SELECTION'; delete job.error;
     job.selection = { ids: articles.map(article => article.id), startedAt: new Date().toISOString(), total: articles.length };
     let failures = 0; let unavailable = 0;
-    try {
+    const results = catalog.resultsById;
+    const lookup = {};
+    const flush = async () => {
+      job.results = [...results.values()];
       await this.checkpoint(catalog);
+    };
+    try {
+      // Store the exact selection before starting. On restart, setCatalog reconciles
+      // files written since the last checkpoint against their frontmatter IDs.
+      await flush();
       this.update(`准备保存勾选的 ${this.total} 篇文章…`);
       const http = this.createHttp();
       const images = this.createImages();
-      if (downloadImages) await this.ensureFolder(`${base}/附件`);
-      for (const article of articles) {
+      let dirty = 0, lastWrite = Date.now(), lastUpdate = lastWrite;
+      for (const [i, article] of articles.entries()) {
         this.checkStop();
-        const filename = await this.findExistingArticle(base, article);
-        const current = filename && this.app.vault.getAbstractFileByPath(`${base}/${filename}`);
-        if (current) {
-          const text = await this.app.vault.read(current);
-          if (!text.slice(0, 3000).includes(`article_id: ${JSON.stringify(article.id)}`)) throw new ProbeError('FILE_CONFLICT', '目标文件已存在且来源不同，已停止以避免覆盖。');
-          this.completed++; this.update(`已完成 ${this.completed}/${this.total} 篇，已有笔记已保留。`, { log: false });
-          const previous = job.results.find(result => result.id === article.id && ['saved', 'existing'].includes(result.status));
-          job.results = job.results.filter(result => result.id !== article.id);
-          job.results.push(previous ? { ...previous, file: filename } : { id: article.id, file: filename, status: 'existing' });
-          this.savedIds.add(article.id); this.selected.delete(article.id);
-          await this.checkpoint(catalog);
-          continue;
-        }
         try {
-          const result = await this.saveArticleFile({ article, account: job.account, base, http, images, downloadImages });
-          job.results = job.results.filter(result => result.id !== article.id);
-          job.results.push(result);
+          const result = await this.saveArticleFile({ article, account: job.account, base, http, images, downloadImages, lookup });
+          const previous = results.get(article.id);
+          if (result.status === 'existing' && ['saved', 'existing'].includes(previous?.status)) {
+            if (previous.file !== result.file) {
+              results.set(article.id, { ...previous, file: result.file });
+              dirty++;
+            }
+          } else {
+            results.set(article.id, result);
+            dirty++;
+          }
           this.completed++;
           this.savedIds.add(article.id); this.selected.delete(article.id);
         } catch (error) {
           if (['CANCELLED', 'RATE_LIMITED', 'VERIFICATION_REQUIRED', 'NETWORK_ERROR'].includes(error.code)) throw error;
           if (error.code === 'ARTICLE_PRIVATE') unavailable++; else failures++;
-          job.results = job.results.filter(result => result.id !== article.id);
-          job.results.push({ id: article.id, status: error.code === 'ARTICLE_PRIVATE' ? 'unavailable' : 'failed', code: error.code || 'LOCAL_ERROR' });
+          if (error.code === 'FILE_CONFLICT') {
+            job.error = { code: error.code };
+            this.update(error.message);
+          }
+          this.savedIds.delete(article.id);
+          results.set(article.id, { id: article.id, status: error.code === 'ARTICLE_PRIVATE' ? 'unavailable' : 'failed', code: error.code || 'LOCAL_ERROR' });
+          dirty++;
         }
-        await this.checkpoint(catalog); this.update(`所选 ${this.total} 篇：已保存 ${this.completed} 篇，访问受限 ${unavailable} 篇，失败 ${failures} 篇。`, { log: false });
+        if (i + 1 === articles.length) break;
+        if (dirty >= CHECKPOINT_CHANGES || (dirty && Date.now() - lastWrite >= CHECKPOINT_MS)) {
+          await flush();
+          dirty = 0; lastWrite = Date.now();
+        }
+        if (Date.now() - lastUpdate >= 150) {
+          this.update(`所选 ${this.total} 篇：已保存 ${this.completed} 篇，访问受限 ${unavailable} 篇，失败 ${failures} 篇。`, { log: false });
+          lastUpdate = Date.now();
+        }
+        // A batch of cached reads can otherwise starve the Stop button.
+        if ((i + 1) % 50 === 0) await new Promise(resolve => setTimeout(resolve, 0));
       }
       job.status = failures ? 'PARTIAL_SELECTION' : unavailable ? 'SELECTED_ARTICLES_WITH_UNAVAILABLE' : 'SELECTED_ARTICLES_SAVED';
-      job.unavailableCount = job.results.filter(result => result.code === 'ARTICLE_PRIVATE').length;
+      job.unavailableCount = [...results.values()].filter(result => result.code === 'ARTICLE_PRIVATE').length;
       job.selection.finishedAt = new Date().toISOString();
       this.update(`所选文章处理完成：已保存 ${this.completed}/${this.total} 篇，访问受限 ${unavailable} 篇，失败 ${failures} 篇。未勾选文章保持不变。`);
       new Notice(`所选文章已保存：${this.completed}/${this.total} 篇`);
@@ -591,7 +659,7 @@ export default class WechatArchivePlugin extends Plugin {
     } finally {
       try {
         Object.assign(job.selection, { saved: this.completed, unavailable, failed: failures });
-        await this.checkpoint(catalog);
+        await flush();
         await this.writeIndex(catalog);
       } catch { this.update('文章处理已停止，但进度文件写入失败。请检查笔记库是否可写后重试。'); }
       this.running = false; this.refreshViews();
@@ -659,7 +727,13 @@ class ArchiveView extends ItemView {
     this.selectUnsaved = selectionActions.createEl('button', { text: '勾选当前未保存' });
     this.selectUnsaved.onclick = () => this.selectVisible(true);
     this.clearSelection = selectionActions.createEl('button', { text: '清空全部勾选' });
-    this.clearSelection.onclick = () => { if (this.plugin.canSelectArticles()) { this.plugin.selected.clear(); return this.plugin.selectionChanged(); } };
+    this.clearSelection.onclick = () => {
+      if (!this.plugin.canSelectArticles() || !this.plugin.catalog) return;
+      this.plugin.selected.clear();
+      this.plugin.catalog.pendingSelection.clear();
+      delete this.plugin.catalog.job.pendingSelectionIds;
+      return this.plugin.selectionChanged();
+    };
     this.selectionSummary = this.catalogEl.createDiv({ cls: 'wechat-selection-summary', attr: { 'aria-live': 'polite' } });
     this.articleList = this.catalogEl.createDiv({ cls: 'wechat-article-list', attr: { role: 'group', 'aria-label': '可选择的文章目录' } });
     const saveActions = this.catalogEl.createDiv({ cls: 'wechat-actions' });
@@ -670,7 +744,8 @@ class ArchiveView extends ItemView {
   }
   visibleArticles() {
     const query = this.search.value.trim().toLocaleLowerCase();
-    return (this.plugin.catalog?.job.articles || []).filter(article => !query || article.title.toLocaleLowerCase().includes(query));
+    const articles = this.plugin.catalog?.job.articles || [];
+    return query ? articles.filter(article => article.title.toLocaleLowerCase().includes(query)) : articles;
   }
   selectVisible(unsavedOnly) {
     if (!this.plugin.canSelectArticles()) return;
@@ -716,9 +791,11 @@ class ArchiveView extends ItemView {
           const date = meta.createSpan(); const state = meta.createSpan();
           control = { row, checkbox, title, date, state }; this.rowsById.set(article.id, control);
         }
-        control.article = article;
-        control.title.setText(article.title); control.date.setText(localDate(article.publishedAt));
-        control.checkbox.setAttribute('aria-label', `选择文章：${article.title}`);
+        if (control.article !== article) {
+          control.article = article;
+          control.title.setText(article.title); control.date.setText(localDate(article.publishedAt));
+          control.checkbox.setAttribute('aria-label', `选择文章：${article.title}`);
+        }
         const position = this.articleList.children[this.rowControls.length];
         if (position !== control.row) this.articleList.insertBefore(control.row, position || null);
         this.rowControls.push(control);
@@ -726,16 +803,22 @@ class ArchiveView extends ItemView {
       if (!visible.length) this.articleList.createEl('p', { text: '没有匹配的文章，请调整搜索词。', cls: 'wechat-caveat' });
       this.articleList.scrollTop = scrollTop;
     }
-    for (const { article, checkbox, state } of this.rowControls) {
-      checkbox.checked = this.plugin.selected.has(article.id); checkbox.disabled = !selectable;
-      state.setText(this.plugin.articleState(article));
+    for (const control of this.rowControls) {
+      const { article, checkbox } = control;
+      const checked = this.plugin.selected.has(article.id);
+      if (checkbox.checked !== checked) checkbox.checked = checked;
+      if (checkbox.disabled !== !selectable) checkbox.disabled = !selectable;
+      const label = this.plugin.articleState(article);
+      if (control.status !== label) { control.state.setText(label); control.status = label; }
     }
-    this.selectionSummary.setText(`目录共 ${job.articles.length} 篇 · 当前显示 ${visible.length} 篇 · 已勾选 ${this.plugin.selected.size} 篇`);
+    const pending = job.pendingSelectionIds?.length || 0;
+    this.selectionSummary.setText(`目录共 ${job.articles.length} 篇 · 当前显示 ${visible.length} 篇 · 已勾选 ${this.plugin.selected.size} 篇`
+      + (pending ? ` · 等待目录匹配 ${pending} 篇` : ''));
     this.saveButton.setText(`${this.plugin.fetchingCatalog ? '停止拉取并保存所选' : '3. 保存所选文章'}（${this.plugin.selected.size}）`);
     this.saveButton.disabled = !selectable || !this.plugin.selected.size || !this.plugin.catalogMatchesSettings();
     this.selectAll.disabled = !selectable || !visible.length;
     this.selectUnsaved.disabled = !selectable || !visible.some(article => !this.plugin.savedIds.has(article.id));
-    this.clearSelection.disabled = !selectable || !this.plugin.selected.size;
+    this.clearSelection.disabled = !selectable || (!this.plugin.selected.size && !pending);
     this.search.disabled = !selectable;
   }
   refresh() {

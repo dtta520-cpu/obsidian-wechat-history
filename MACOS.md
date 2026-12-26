@@ -1,6 +1,6 @@
 # Mac 使用说明
 
-0.5.5 使用标准 Obsidian 桌面插件格式，无需额外运行 Python、Node.js、Docker 或 AI 服务。
+0.5.6 使用标准 Obsidian 桌面插件格式，无需额外运行 Python、Node.js、Docker 或 AI 服务。
 
 ## 安装
 
